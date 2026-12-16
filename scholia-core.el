@@ -443,9 +443,10 @@ and nil comes back when neither says who."
 
 (defun scholia-core--annotated-buffers ()
   "Return the buffers command `scholia-mode' is on in."
-  (seq-filter (lambda (buffer)
-                (buffer-local-value 'scholia-mode buffer))
-              (buffer-list)))
+  (and (boundp 'scholia-mode)
+       (seq-filter (lambda (buffer)
+                     (buffer-local-value 'scholia-mode buffer))
+                   (buffer-list))))
 
 (defun scholia-redraw-colors ()
   "Draw every annotation shown in the colour its session wears now.

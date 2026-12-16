@@ -30,6 +30,16 @@ All notable changes to scholia are recorded here.
 - The annotation under point deepens its colour by `scholia-emphasis-shade`; session colours are
   shaded on dark themes by `scholia-dark-theme-shade`.
 - `scholia-persist-visibility` keeps the shown sessions and the target across restarts.
+- `global-scholia-mode` turns `scholia-mode` on in every buffer visiting a file.
+- `scholia-toggle-display` hides every annotation and shows them again, through `scholia-display`.
+  Hidden annotations stay attached and follow edits.
+- `scholia-session-clear` empties a session and keeps it: of the threads whose first note was sent,
+  or with a prefix argument of everything.
+- `scholia-dispatch` (`C-c C-s`) offers every command from one transient menu.
+- The dashboard is laid out like the herdr dashboard: a session line with counts and state, one
+  row per annotation with aligned fields, marks drawn in a gutter, and the rest of a note, its
+  source line and its sends under the row. `?` opens `scholia-status-dispatch`. It keeps point and
+  what is open across redraws, and redraws as it comes back into a window.
 
 ### Changed
 
@@ -46,12 +56,22 @@ All notable changes to scholia are recorded here.
   `scholia-annotate` edits the annotation at point, or annotates the symbol at point.
 - Annotating turns `scholia-mode` on, so the note is stored when the buffer is killed and follows
   the text as the file is edited.
+- Dashboard keys follow the herdr dashboard: `RET` visits, `g` refreshes, `x` deletes, `m` marks,
+  `l` shows send history, `E` exports the marked sessions, and sessions are made, shown or hidden,
+  cleared and deleted with `n`, `h`, `X` and `K`. `scholia-status-delete` takes a list of entries.
+- `scholia-status` is autoloaded.
 
 ### Fixed
 
 - Deleting an annotation removes its note too.
 - `scholia-session-delete` redraws every buffer that annotated into the deleted session.
 - `scholia-session-create` stores the session it leaves before switching.
+- Dashboard headings no longer print a literal `%s` over two lines.
+- An annotation deleted from the dashboard no longer comes back with the next save of a buffer
+  drawing it.
+- The dashboard redraws after the actions taken in it.
+- Setting `scholia-session-colors` or toggling the display before `scholia.el` has loaded no
+  longer signals `void-variable scholia-mode`.
 
 ## 0.1.0 — 2026-08-29
 

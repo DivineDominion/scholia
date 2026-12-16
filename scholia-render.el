@@ -95,16 +95,18 @@ and each of them is followed by a pane naming its author while
 
 (defun scholia-render-chain (chain)
   "Show CHAIN's note beside the last line it covers, replacing any shown.
-Return the shown note, or nil for an empty CHAIN."
+Return the shown note, or nil for an empty CHAIN or while
+`scholia-display' is off."
   (when chain
     (let ((chain-id (overlay-get (car chain) 'scholia--chain-id)))
       (scholia-render-forget chain-id)
-      (let ((shown (cera-pane-show (scholia-render--panes chain)
-                                   (overlay-end (car (last chain)))
-                                   (and (eq scholia-note-placement 'beside)
-                                        scholia-annotation-column))))
-        (push (cons chain-id shown) scholia-render--shown)
-        shown))))
+      (when scholia-display
+        (let ((shown (cera-pane-show (scholia-render--panes chain)
+                                     (overlay-end (car (last chain)))
+                                     (and (eq scholia-note-placement 'beside)
+                                          scholia-annotation-column))))
+          (push (cons chain-id shown) scholia-render--shown)
+          shown)))))
 
 (defun scholia-render-note (chain)
   "Return the string drawn for CHAIN's note, or nil when nothing is."
@@ -150,6 +152,12 @@ underline on the text and the note beside it move together."
     (if (scholia-render-emphasized-p chain-id)
         (scholia-color-emphasis-color own)
       own)))
+
+(defun scholia-render-highlight-face (owner chain-id)
+  "Return the face underlining a chain of OWNER named CHAIN-ID, or nil.
+Nil while `scholia-display' is off, so the text reads as unannotated."
+  (and scholia-display
+       (scholia-color-highlight-face (scholia-render-color owner chain-id))))
 
 (defun scholia-render-emphasized-p (chain-id)
   "Return non-nil when CHAIN-ID's note is drawn as one point is in."

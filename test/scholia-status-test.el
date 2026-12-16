@@ -48,7 +48,8 @@
          (filtered (seq-take candidates 2))
          (received nil)
          (walked nil))
-    (cl-letf (((symbol-function 'scholia-search-annotations)
+    (scholia-test-with-session-directory
+     (cl-letf (((symbol-function 'scholia-search-annotations)
                (lambda () candidates))
               ((symbol-function 'scholia-filter-parse)
                (lambda (query) (setq received query) '(text . "keep")))
@@ -90,7 +91,7 @@
             (should (equal (scholia-status--section-value
                             (scholia-status--section-parent
                              (scholia-status--section-parent section)))
-                           "alpha"))))))))
+                           "alpha")))))))))
 
 (ert-deftest scholia-status-02-dispatches-marked-session-actions ()
   (require 'scholia-status)
@@ -133,7 +134,7 @@
         (scholia-status-show-send-history entry)
         (should (eq jumped entry))
         (should history))
-      (scholia-status-delete entry)
+      (scholia-status-delete (list entry))
       (should (equal (mapcar #'scholia-db-annotation-id
                              (scholia-db-record-annotations
                               (scholia-db-record session file)))
@@ -209,6 +210,105 @@
                                      (scholia-db-annotation-sends annotation)))
                            (scholia-db-record-annotations stored))
                    '(("target") ("target")))))))))
+
+(defun scholia-status-test--line (text)
+  "Return the dashboard line holding TEXT, its properties dropped."
+  (save-excursion
+    (goto-char (point-min))
+    (search-forward text)
+    (buffer-substring-no-properties (line-beginning-position)
+                                    (line-end-position))))
+
+(ert-deftest scholia-status-05-draws-one-line-headings-marks-and-state ()
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let ((scholia-project-root-function (lambda () nil))
+          (default-session (default-value 'scholia-session))
+          (sent (plist-put (scholia-status-test--annotation "a" "sent note")
+                           :sends (list (scholia-db-make-send
+                                         :kind 'agent :target "t1")))))
+      (unwind-protect
+          (progn
+            (dolist (name '("old" "new"))
+              (scholia-db-create-session (scholia-session-file name)))
+            (scholia-db-store-record
+             (scholia-session-file "old")
+             (scholia-db-make-record
+              "/tmp/old.el"
+              (list sent (scholia-status-test--annotation "b" "the reply" "a"))
+              "c"))
+            (scholia-db-store-record
+             (scholia-session-file "new")
+             (scholia-db-make-record
+              "/tmp/new.el"
+              (list (scholia-status-test--annotation "c" "open note"))
+              "c"))
+            (setq-default scholia-session "new")
+            (with-current-buffer (scholia-status)
+              (should-not (string-match-p "%s" (buffer-string)))
+              (should (string-match-p "\\`Sessions 2  · 3 annotations · 1 unsent"
+                                      (scholia-status-test--line "Sessions")))
+              (should (string-match-p "● new  · 1 annotation · 1 unsent  · target"
+                                      (scholia-status-test--line " new ")))
+              (should (string-match-p "○ old  · 2 annotations  · hidden"
+                                      (scholia-status-test--line " old ")))
+              (should (string-match-p "\\`    /tmp/new\\.el  · 1\\'"
+                                      (scholia-status-test--line "/tmp/new.el")))
+              (should (string-match-p "\\`    ✓ sent note +L1 "
+                                      (scholia-status-test--line "sent note")))
+              (should (string-match-p "\\`      ↳ the reply\\'"
+                                      (scholia-status-test--line "the reply")))
+              (goto-char (point-min))
+              (search-forward "open note")
+              (scholia-status-mark)
+              (should (string-prefix-p "* " (scholia-status-test--line "open note")))
+              (should (equal (scholia-status-test--line "open note")
+                             (progn (scholia-status-refresh)
+                                    (scholia-status-test--line "open note"))))
+              (scholia-status-unmark-all)
+              (should (string-prefix-p "  " (scholia-status-test--line "open note")))))
+        (setq-default scholia-session default-session)))))
+
+(ert-deftest scholia-status-06-delete-keeps-a-drawn-annotation-deleted ()
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let ((scholia-project-root-function (lambda () nil))
+          (scholia-autosave nil))
+      (scholia-db-create-session (scholia-session-file "live"))
+      (scholia-test-with-temp-file-buffer buffer "alpha beta\n"
+        (setq-local scholia-session "live")
+        (scholia-mode 1)
+        (goto-char 1)
+        (scholia-annotate "doomed")
+        (scholia-save-annotations)
+        (let ((entry (seq-find (lambda (entry)
+                                 (equal (scholia-db-entry-session entry) "live"))
+                               (scholia-search-annotations))))
+          (scholia-status-delete (list entry)))
+        (with-current-buffer buffer
+          (should-not (scholia-buffer-chains))
+          (scholia-save-annotations))
+        (should-not (scholia-db-record-annotations
+                     (scholia-db-record (scholia-session-file "live")
+                                        (buffer-file-name buffer))))))))
+
+(ert-deftest scholia-status-07-menus-share-their-keys ()
+  (require 'scholia-status)
+  (require 'scholia-transient)
+  (should (commandp 'scholia-dispatch))
+  (should (commandp 'scholia-status-dispatch))
+  (pcase-dolist (`(,key . ,command)
+                 '(("?" . scholia-status-dispatch)
+                   ("RET" . scholia-status-visit)
+                   ("s" . scholia-status-send)
+                   ("x" . scholia-status-delete)
+                   ("n" . scholia-status-new-session)
+                   ("h" . scholia-status-toggle-session)
+                   ("X" . scholia-status-clear-session)
+                   ("K" . scholia-status-delete-session)
+                   ("t" . scholia-status-toggle-display)
+                   ("g" . scholia-status-refresh)))
+    (should (eq (keymap-lookup scholia-status-mode-map key) command))))
 
 (provide 'scholia-status-test)
 ;;; scholia-status-test.el ends here

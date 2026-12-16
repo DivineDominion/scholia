@@ -24,14 +24,19 @@ model behind them and worked examples, read [GUIDE.md](GUIDE.md).
 | Mode | Module | Keymap |
 | --- | --- | --- |
 | `scholia-mode` | `scholia` | `scholia-mode-map` |
+| `global-scholia-mode` | `scholia` | none |
 | `scholia-status-mode` | `scholia-status` | `scholia-status-mode-map` |
 | `scholia-forge-mode` | `scholia-forge` | `scholia-forge-mode-map` |
 | `scholia-forge-review-mode` | `scholia-forge` | `scholia-forge-review-mode-map` |
 | `scholia-forge-thread-mode` | `scholia-forge` | inherits `special-mode-map` |
 
 `scholia-mode` is a buffer-local minor mode. Its lighter is `Sch:NAME`, where `NAME` is the
-buffer's write target. Turning it on draws every visible session's annotations; turning it off
-stores them first when `scholia-autosave` is non-nil. `scholia-annotate` turns it on.
+buffer's write target, followed by `·hidden` while `scholia-display` is nil. Turning it on draws
+every visible session's annotations; turning it off stores them first when `scholia-autosave` is
+non-nil. `scholia-annotate` turns it on.
+
+`global-scholia-mode` turns `scholia-mode` on in every buffer visiting a file. A session that
+cannot be read is reported and leaves the file open.
 
 `scholia-mode-map`:
 
@@ -45,6 +50,7 @@ stores them first when `scholia-autosave` is non-nil. `scholia-annotate` turns i
 | `C-c C-f` | `scholia-search` |
 | `C-c C-n` | `scholia-goto-next-annotation` |
 | `C-c C-p` | `scholia-goto-previous-annotation` |
+| `C-c C-s` | `scholia-dispatch` |
 
 The inline field that `scholia-annotation-editor` `inline` opens is cera's and uses
 `cera-mode-map`: `RET` and `C-c C-c` keep the note, `C-g` and `C-c C-k` discard it, and `C-SPC`
@@ -84,6 +90,11 @@ annotation or one of its replies.
 
 Flip `scholia-annotation-authors` and redraw every annotated buffer.
 
+### scholia-toggle-display
+
+Flip `scholia-display` and redraw every annotated buffer. While it is nil no underline or note is
+drawn, yet annotations stay attached: they follow edits, save and send as drawn ones do.
+
 ### scholia-goto-next-annotation, scholia-goto-previous-annotation
 
 `C-c C-n`, `C-c C-p`. Move point to the start of the next or previous annotation. Point stays when
@@ -108,6 +119,7 @@ contain a directory part.
 | `scholia-session-toggle` | show a hidden session or hide a shown one |
 | `scholia-session-rename` | rename a session and every reference to it; refused when the new name is taken |
 | `scholia-session-delete` | delete a session; refused while a buffer annotates into it, unless given a prefix argument |
+| `scholia-session-clear` | take the threads whose first note was sent out of a session, replies included, keeping the session; with a prefix argument, every annotation |
 | `scholia-session-export` | write a session to a file as a printed plist; asks before replacing a file |
 | `scholia-session-import` | read a file written by `scholia-session-export` into a session, merging by annotation id |
 | `scholia-session-assign-project` | tie the current project to a session and store the assignment |
@@ -128,25 +140,49 @@ From Lisp, `(scholia-export TARGET FORMAT SESSION)` and
 only, `kill-ring` to copy it, `buffer` to show it, or a file name to write it. `FORMAT` is a key of
 `scholia-export-functions`. `SESSIONS` is a name or a list of names.
 
+## Menu
+
+`scholia-dispatch` (`C-c C-s`), module `scholia-transient`, autoloaded from `scholia`, offers the
+commands above in four groups: Annotate, Session, Send and View. An action the dashboard offers too
+is on the dashboard's key. The Send group's herdr entries show only where `scholia-herdr` can be
+loaded.
+
 ## Dashboard
 
-Module `scholia-status`, loaded with `(require 'scholia-status)`. Requires `magit-section`.
+Module `scholia-status`; `scholia-status` is autoloaded from `scholia`. Requires `magit-section`.
+
+`scholia-status` opens `*scholia-status*` with every session, the files each annotates and each
+thread under its file. A session drawn in buffers starts open, a hidden one closed. Each annotation
+is one row: a mark gutter, `●` for a thread not sent yet or `✓` for a sent one, the note's first
+line, its line and the time it was last sent. Opening a row shows the rest of its note, the source
+line and every send. `scholia-status-display-action` chooses how the buffer is shown.
 
 | Key | Command | Does |
 | --- | --- | --- |
-| | `scholia-status` | open `*scholia-status*` with every session's annotations |
-| `f` | `scholia-status-filter` | show the annotations matching a query |
-| `g` | `scholia-status-jump` | visit the annotation at point |
-| `d` | `scholia-status-delete` | delete the annotation at point from its session |
-| `M` | `scholia-status-mark-hunk` | mark or unmark the annotation at point for sending |
-| `s` | `scholia-status-send` | send the marked annotations, or the selected ones, to herdr |
-| `h` | `scholia-status-show-send-history` | run `scholia-search-sends` |
-| `m` | `scholia-status-mark-session` | mark or unmark the session at point for export |
-| `e` | `scholia-status-export-marked-sessions` | export the marked sessions as one document |
-| | `scholia-status-switch-session` | switch to the session at point |
-| | `scholia-status-rename-session` | rename the session at point |
+| `?` | `scholia-status-dispatch` | show every key of the dashboard |
+| `RET` | `scholia-status-visit` | visit the annotation or file at point; on a session, annotate into it |
+| `o` | `scholia-status-visit-other-window` | visit in another window |
+| `s` | `scholia-status-send` | send the marked annotations, those in the region, or the one at point to herdr |
+| `x` | `scholia-status-delete` | delete the marked annotations, those in the region, or the one at point |
+| `m` | `scholia-status-mark` | mark or unmark the annotations in the region or at point; on a session, mark it for export |
+| `M` | `scholia-status-unmark-all` | unmark everything |
+| `l` | `scholia-status-show-send-history` | browse recorded sends |
+| `n` | `scholia-status-new-session` | make a session and annotate into it |
+| `R` | `scholia-status-rename-session` | rename the session at point |
+| `h` | `scholia-status-toggle-session` | show or hide the session at point in buffers |
+| `X` | `scholia-status-clear-session` | take the sent threads out of the session at point; with a prefix argument, every annotation |
+| `M-X` | `scholia-status-clear-session-all` | take every annotation out of the session at point |
+| `K` | `scholia-status-delete-session` | delete the session at point; with a prefix argument, even while a buffer annotates into it |
+| `E` | `scholia-status-export-marked-sessions` | export the marked sessions as one document |
+| `f` | `scholia-status-filter` | show only the annotations matching a query; empty shows all |
+| `t` | `scholia-status-toggle-display` | turn drawing annotations in buffers on or off |
+| `g` | `scholia-status-refresh` | draw the dashboard again |
+| `q` | `scholia-status-quit` | leave the dashboard |
 
-`scholia-status-mode-map` inherits `magit-section-mode-map`.
+`scholia-status-mode-map` inherits `magit-section-mode-map`. With evil, `g`, `h` and `l` move to
+`gr`, `H` and `L`. Faces: `scholia-status-label`, `scholia-status-path`, `scholia-status-meta`,
+`scholia-status-mark`, `scholia-status-active-filter`, `scholia-status-unsent`,
+`scholia-status-sent`, `scholia-status-quote`.
 
 Filter queries are whitespace-separated terms, all of which must match:
 

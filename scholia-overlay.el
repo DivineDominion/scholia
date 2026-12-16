@@ -20,7 +20,6 @@
 
 (require 'seq)
 (require 'scholia-vars)
-(require 'scholia-color)
 (require 'scholia-render)
 
 (defconst scholia-overlay--priority 100
@@ -101,8 +100,7 @@ reached whatever the buffer is narrowed to."
   "Create one overlay per entry of SEGMENTS and return them in buffer order.
 TEXT is the annotation text, CHAIN-ID the identity shared by the
 overlays, INDEX its stored colour index, and OWNER its session."
-  (let ((face (scholia-color-highlight-face
-               (scholia-render-color owner chain-id))))
+  (let ((face (scholia-render-highlight-face owner chain-id)))
     (mapcar (lambda (segment)
               (let ((overlay (make-overlay (car segment) (cdr segment) nil t)))
                 (overlay-put overlay 'scholia-annotation text)
@@ -118,10 +116,9 @@ overlays, INDEX its stored colour index, and OWNER its session."
   "Draw CHAIN's underline in the colour it wears now.
 Point moving into or out of the annotation changes that colour, so the
 underline is set again rather than the chain being rebuilt."
-  (let ((face (scholia-color-highlight-face
-               (scholia-render-color
-                (overlay-get (car chain) 'scholia--owner)
-                (overlay-get (car chain) 'scholia--chain-id)))))
+  (let ((face (scholia-render-highlight-face
+               (overlay-get (car chain) 'scholia--owner)
+               (overlay-get (car chain) 'scholia--chain-id))))
     (dolist (overlay chain)
       (overlay-put overlay 'face face))))
 

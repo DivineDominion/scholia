@@ -41,6 +41,8 @@
 ;;;###autoload
 (autoload 'scholia-toggle-annotation-authors "scholia-core" nil t)
 ;;;###autoload
+(autoload 'scholia-toggle-display "scholia-core" nil t)
+;;;###autoload
 (autoload 'scholia-goto-next-annotation "scholia-core" nil t)
 ;;;###autoload
 (autoload 'scholia-goto-previous-annotation "scholia-core" nil t)
@@ -59,6 +61,8 @@
 ;;;###autoload
 (autoload 'scholia-session-delete "scholia-session" nil t)
 ;;;###autoload
+(autoload 'scholia-session-clear "scholia-session" nil t)
+;;;###autoload
 (autoload 'scholia-session-import "scholia-session" nil t)
 ;;;###autoload
 (autoload 'scholia-session-export "scholia-session" nil t)
@@ -75,6 +79,14 @@
 ;;;###autoload
 (autoload 'scholia-search-sends "scholia-search" nil t)
 ;;;###autoload
+(autoload 'scholia-status "scholia-status" nil t)
+;;;###autoload
+(autoload 'scholia-dispatch "scholia-transient" nil t)
+;;;###autoload
+(autoload 'scholia-transient-switch-keeping-shown "scholia-transient" nil t)
+;;;###autoload
+(autoload 'scholia-transient-clear-all "scholia-transient" nil t)
+;;;###autoload
 (autoload 'scholia-forge-diff-pullreq "scholia-forge" nil t)
 ;;;###autoload
 (autoload 'scholia-forge-open "scholia-forge")
@@ -89,6 +101,7 @@
     (keymap-set map "C-c C-f" #'scholia-search)
     (keymap-set map "C-c C-n" #'scholia-goto-next-annotation)
     (keymap-set map "C-c C-p" #'scholia-goto-previous-annotation)
+    (keymap-set map "C-c C-s" #'scholia-dispatch)
     map)
   "Keymap of command `scholia-mode'.")
 
@@ -99,11 +112,24 @@ Annotations are shown alongside the buffer text and stored in a session
 database, leaving the file itself unchanged.
 
 \\{scholia-mode-map}"
-  :lighter (:eval (format " Sch:%s" (scholia-session-name)))
+  :lighter (:eval (format " Sch:%s%s" (scholia-session-name)
+                          (if scholia-display "" "·hidden")))
   (require 'scholia-core)
   (if scholia-mode
       (scholia-initialize)
     (scholia-shutdown scholia-autosave)))
+
+(defun scholia--turn-on ()
+  "Turn command `scholia-mode' on when this buffer visits a file.
+A failure is reported rather than raised, so a session that cannot be
+read never keeps a file from opening."
+  (when buffer-file-name
+    (with-demoted-errors "Scholia: %S"
+      (scholia-mode 1))))
+
+;;;###autoload
+(define-globalized-minor-mode global-scholia-mode scholia-mode scholia--turn-on
+  :group 'scholia)
 
 (provide 'scholia)
 ;;; scholia.el ends here

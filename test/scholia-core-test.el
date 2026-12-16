@@ -22,7 +22,8 @@
   (require 'scholia-vars nil t)
   (require 'scholia-overlay nil t)
   (require 'scholia-render nil t)
-  (require 'scholia-core nil t))
+  (require 'scholia-core nil t)
+  (require 'scholia-ui nil t))
 
 (defconst scholia-core-test--source
   "alpha beta\ngamma delta\n\nepsilon zeta\n"
@@ -1028,6 +1029,48 @@ A reply keeps its place and its new text after a reload."
         (scholia-mode -1)
         (scholia-mode 1)
         (should (equal (funcall texts) '("the note" "first, revised" "second")))))))
+
+;;;; Display
+
+(ert-deftest scholia-core-hidden-annotations-stay-attached ()
+  "Hiding draws nothing, yet the chain follows edits and is drawn again."
+  (let ((scholia-display t))
+    (scholia-test-with-session-directory
+      (scholia-test-with-temp-file-buffer _buffer scholia-core-test--source
+        (setq-local scholia-session "display")
+        (setq-local scholia-project-root-function (lambda () nil))
+        (scholia-mode 1)
+        (goto-char 1)
+        (scholia-annotate "kept")
+        (scholia-toggle-display)
+        (should-not scholia-display)
+        (let ((chain (car (scholia-buffer-chains))))
+          (should chain)
+          (should-not (overlay-get (car chain) 'face))
+          (should-not (scholia-render-note chain))
+          (goto-char 1)
+          (insert "new "))
+        (let ((chain (car (scholia-buffer-chains))))
+          (should (equal (buffer-substring (overlay-start (car chain))
+                                           (overlay-end (car chain)))
+                         "alpha")))
+        (scholia-toggle-display)
+        (dolist (chain (scholia-buffer-chains))
+          (should (overlay-get (car chain) 'face))
+          (should (scholia-render-note chain)))))))
+
+(ert-deftest scholia-core-global-mode-reaches-file-buffers-only ()
+  (scholia-test-with-session-directory
+    (let ((scholia-project-root-function (lambda () nil)))
+      (unwind-protect
+          (progn
+            (global-scholia-mode 1)
+            (scholia-test-with-temp-file-buffer _buffer scholia-core-test--source
+              (should scholia-mode))
+            (with-temp-buffer
+              (fundamental-mode)
+              (should-not scholia-mode)))
+        (global-scholia-mode -1)))))
 
 (provide 'scholia-core-test)
 ;;; scholia-core-test.el ends here

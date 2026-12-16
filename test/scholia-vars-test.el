@@ -142,12 +142,14 @@ streams in the report."
     scholia-reply-to
     scholia-goto-next-annotation
     scholia-goto-previous-annotation
+    scholia-toggle-display
     scholia-session-create
     scholia-session-switch
     scholia-session-show
     scholia-session-hide
     scholia-session-rename
     scholia-session-delete
+    scholia-session-clear
     scholia-session-import
     scholia-session-export
     scholia-session-assign-project
@@ -155,7 +157,11 @@ streams in the report."
     scholia-export
     scholia-export-session
     scholia-search
-    scholia-search-sends)
+    scholia-search-sends
+    scholia-status
+    scholia-dispatch
+    scholia-transient-switch-keeping-shown
+    scholia-transient-clear-all)
   "Commands the package entry point must publish as autoloads.")
 
 (defun scholia-vars-test--entry-point-probe ()
@@ -245,6 +251,8 @@ cookies can make a command autoloadable."
                  '(:features ("scholia" "scholia-vars")
 			     :entry-point-requires ("scholia-vars")
 			     :bound-by-the-entry-point ("scholia-mode"
+							"scholia-mode--set-explicitly"
+							"scholia-mode--suppress-set-explicitly"
 							"scholia-mode-hook"
 							"scholia-mode-map")
 			     :unpublished-commands nil

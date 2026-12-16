@@ -89,6 +89,7 @@ another one; new annotations go there until you switch back with `M-x scholia-se
 | `C-c C-f` | `scholia-search` | find an annotation in any session and visit it |
 | `C-c C-n` | `scholia-goto-next-annotation` | move to the next annotation |
 | `C-c C-p` | `scholia-goto-previous-annotation` | move to the previous annotation |
+| `C-c C-s` | `scholia-dispatch` | show the menu of every command |
 
 Commands without a key:
 
@@ -98,11 +99,14 @@ Commands without a key:
 | `scholia-session-switch` | annotate into another session |
 | `scholia-session-show`, `-hide`, `-toggle` | draw or stop drawing a session beside the target |
 | `scholia-session-rename`, `-delete` | rename or delete a session |
+| `scholia-session-clear` | empty a session of its sent threads, or with `C-u` of everything |
 | `scholia-session-export`, `-import` | write a session to a file, or merge one in |
 | `scholia-session-assign-project` | tie a project to a session |
 | `scholia-export-session` | export whole sessions |
 | `scholia-search-sends` | find an annotation by where it was sent |
 | `scholia-toggle-annotation-authors` | record and show authors, or stop |
+| `scholia-toggle-display` | hide every annotation and show them again |
+| `global-scholia-mode` | turn `scholia-mode` on in every file buffer |
 | `scholia-status` | open the dashboard of every session |
 | `scholia-forge-diff-pullreq` | show the forge pull request at point with its comments |
 
@@ -146,7 +150,8 @@ eask run script package          # package lint
 
 Each module is one file:
 
-- `scholia.el`: `scholia-mode`, its keymap and the autoloads.
+- `scholia.el`: `scholia-mode`, `global-scholia-mode`, the keymap and the autoloads.
+- `scholia-transient.el`: the `scholia-dispatch` menu.
 - `scholia-vars.el`: the customization group and the shared options.
 - `scholia-core.el`: session resolution, the annotation commands, saving and restoring.
 - `scholia-overlay.el`, `scholia-render.el`, `scholia-color.el`: chains, notes and colours.

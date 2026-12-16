@@ -254,6 +254,13 @@ repository.  It is stored whether or not `scholia-annotation-authors'
 draws it."
   :type 'boolean)
 
+(defcustom scholia-display t
+  "Whether annotations are drawn.
+Off, no underline and no note is drawn, yet every annotation stays
+attached: it follows edits, saves and sends as a drawn one does.
+`scholia-toggle-display' flips it in every buffer."
+  :type 'boolean)
+
 (defcustom scholia-annotation-authors nil
   "Whether stored authors are drawn under what they wrote.
 Each is drawn in a pane of its own.  `scholia-toggle-annotation-authors'

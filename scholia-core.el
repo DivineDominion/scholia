@@ -995,6 +995,16 @@ Every buffer showing annotations is drawn again to match."
   (scholia-core--report "Annotation authors %s"
                         (if scholia-annotation-authors "on" "off")))
 
+(defun scholia-toggle-display ()
+  "Turn drawing annotations on or off everywhere.
+Hidden annotations stay attached, so they follow edits as drawn ones do
+and come back where the text they cover went."
+  (interactive)
+  (setq scholia-display (not scholia-display))
+  (scholia-redraw-colors)
+  (force-mode-line-update t)
+  (scholia-core--report "Annotations %s" (if scholia-display "shown" "hidden")))
+
 (defun scholia-goto-next-annotation ()
   "Move point to the annotation after it, staying put when there is none."
   (interactive)

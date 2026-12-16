@@ -248,11 +248,12 @@ cookies can make a command autoloadable."
   (should (equal (scholia-vars-test--probe
                   (scholia-vars-test--entry-point-probe)
                   "-L" (expand-file-name scholia-test-project-root))
-                 '(:features ("scholia" "scholia-vars")
+                 `(:features ("scholia" "scholia-vars")
 			     :entry-point-requires ("scholia-vars")
 			     :bound-by-the-entry-point ("scholia-mode"
-							"scholia-mode--set-explicitly"
-							"scholia-mode--suppress-set-explicitly"
+							,@(and (> emacs-major-version 29)
+							       '("scholia-mode--set-explicitly"
+								 "scholia-mode--suppress-set-explicitly"))
 							"scholia-mode-hook"
 							"scholia-mode-map")
 			     :unpublished-commands nil

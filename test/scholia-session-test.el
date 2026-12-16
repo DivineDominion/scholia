@@ -670,6 +670,43 @@ and its next save mints the old name afresh."
         (delete-directory root t)))))
 
 
+;;;; Clearing
+
+(ert-deftest scholia-session-clear-takes-sent-threads-and-keeps-the-session ()
+  (scholia-session-test--with-state
+    (let* ((file "/tmp/scholia-clear.txt")
+           (sent (plist-put (scholia-session-test--annotation "a1" "sent")
+                            :sends (list (scholia-db-make-send
+                                          :kind 'agent :target "t1"))))
+           (reply (plist-put (scholia-session-test--annotation "r1" "answer")
+                             :reply-to "a1"))
+           (deeper (plist-put (scholia-session-test--annotation "r2" "deeper")
+                              :reply-to "r1"))
+           (open (scholia-session-test--annotation "a2" "open" 12 17)))
+      (scholia-session-test--seed "work" file (list sent reply deeper open))
+      (should (= 3 (scholia-session-clear "work")))
+      (should (equal (scholia-session-test--texts
+                      (scholia-session-test--stored "work" file))
+                     '("open")))
+      (should (= 1 (scholia-session-clear "work" t)))
+      (should-not (scholia-session-test--stored "work" file))
+      (should (member "work" (scholia-session-list))))))
+
+(ert-deftest scholia-session-clear-redraws-a-buffer-drawing-it ()
+  (scholia-session-test--with-state
+    (set-default 'scholia-session "live")
+    (scholia-session-create "live")
+    (scholia-test-with-temp-file-buffer _buffer scholia-session-test--source
+      (scholia-mode 1)
+      (goto-char 1)
+      (scholia-annotate "on screen only")
+      (should (= 0 (scholia-session-clear "live")))
+      (should (equal (scholia-session-test--chain-texts) '("on screen only")))
+      (should (= 1 (scholia-session-clear "live" t)))
+      (should scholia-mode)
+      (should-not (scholia-buffer-chains)))))
+
+
 ;;;; Importing
 
 (ert-deftest scholia-session-import-merges-into-a-name-already-taken ()

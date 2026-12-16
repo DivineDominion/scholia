@@ -458,6 +458,86 @@ them for the next session of the same name to open."
     (when redraw (scholia-session--redraw-buffers redraw))
     name))
 
+(defun scholia-session-rewrite (name function)
+  "Call FUNCTION with the file of session NAME and return what it returns.
+Buffers drawing NAME store what they hold first and are drawn again
+after, so what FUNCTION takes out of the file stays out rather than
+coming back with the next save."
+  (scholia-session--check-name name)
+  (let ((file (scholia-session--existing-file name))
+        (buffers (scholia-session--buffers-of (list name))))
+    (scholia-session--save-buffers buffers)
+    (prog1 (funcall function file)
+      (scholia-session--redraw-buffers buffers))))
+
+(defun scholia-session--sent-threads (annotations)
+  "Return the ids of ANNOTATIONS in a thread whose first note was sent.
+A reply goes with the note it answers, however deep it stands."
+  (let ((ids (mapcar #'scholia-db-annotation-id
+                     (seq-filter (lambda (annotation)
+                                   (and (not (scholia-db-annotation-reply-p
+                                              annotation))
+                                        (scholia-db-annotation-sends annotation)))
+                                 annotations)))
+        (grown t))
+    (while grown
+      (setq grown nil)
+      (dolist (annotation annotations)
+        (let ((id (scholia-db-annotation-id annotation)))
+          (when (and (member (scholia-db-annotation-reply-to annotation) ids)
+                     (not (member id ids)))
+            (push id ids)
+            (setq grown t)))))
+    ids))
+
+(defun scholia-session--clear-record (session-file record all)
+  "Take RECORD's sent threads, or with ALL every annotation, out of it.
+SESSION-FILE holds RECORD.  Return how many annotations went."
+  (let* ((annotations (scholia-db-record-annotations record))
+         (doomed (if all
+                     (mapcar #'scholia-db-annotation-id annotations)
+                   (scholia-session--sent-threads annotations)))
+         (kept (seq-remove (lambda (annotation)
+                             (member (scholia-db-annotation-id annotation)
+                                     doomed))
+                           annotations))
+         (file (scholia-db-record-file record)))
+    (cond ((null doomed))
+          (kept (scholia-db-store-record
+                 session-file
+                 (scholia-db-make-record file kept
+                                         (scholia-db-record-checksum record))))
+          (t (scholia-db-remove-record session-file file)))
+    (length doomed)))
+
+(defun scholia-session-clear (name &optional all)
+  "Take the sent annotations out of session NAME, keeping the session.
+A thread goes once its first note was sent, replies and all.  With ALL,
+a prefix argument interactively, every annotation goes.  The session
+keeps its name, colour and project assignments, so annotating into it
+carries on from what is left.  Buffers drawing NAME store what they hold
+first and are drawn again after."
+  (interactive (list (scholia-session--read-name
+                      (if current-prefix-arg
+                          "Clear every annotation of session: "
+                        "Clear sent annotations of session: "))
+                     current-prefix-arg))
+  (let ((cleared
+         (scholia-session-rewrite
+          name
+          (lambda (file)
+            (let ((cleared 0))
+              (dolist (source (scholia-db-files file))
+                (when-let* ((record (scholia-db-record file source)))
+                  (setq cleared (+ cleared (scholia-session--clear-record
+                                            file record all)))))
+              cleared)))))
+    (scholia-core--report "Cleared %d %sannotation%s from %s"
+                          cleared (if all "" "sent ")
+                          (if (= cleared 1) "" "s") name)
+    cleared))
+
+
 (defun scholia-session-export (name file)
   "Write the session called NAME out to FILE.
 FILE carries the printed plist under the `:scholia' version tag rather

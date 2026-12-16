@@ -164,6 +164,11 @@ streams in the report."
     scholia-transient-clear-all)
   "Commands the package entry point must publish as autoloads.")
 
+(defconst scholia-vars-test--globalized-internals
+  "\\`scholia-mode--?\\(?:major-mode\\|set-explicitly\\|suppress-set-explicitly\\)\\'"
+  "Variables `define-globalized-minor-mode' gives `scholia-mode'.
+Their names differ between Emacs versions.")
+
 (defun scholia-vars-test--entry-point-probe ()
   "Return a form reporting what loading the package entry point publishes."
   `(progn
@@ -183,7 +188,9 @@ streams in the report."
        (setq before (funcall bound-scholia-symbols))
        (require 'scholia)
        (dolist (symbol (funcall bound-scholia-symbols))
-         (unless (memq symbol before)
+         (unless (or (memq symbol before)
+                     (string-match-p ,scholia-vars-test--globalized-internals
+                                     (symbol-name symbol)))
            (push (symbol-name symbol) added)))
        (dolist (entry load-history)
          (when (equal "scholia" (funcall module (car entry)))
@@ -248,12 +255,9 @@ cookies can make a command autoloadable."
   (should (equal (scholia-vars-test--probe
                   (scholia-vars-test--entry-point-probe)
                   "-L" (expand-file-name scholia-test-project-root))
-                 `(:features ("scholia" "scholia-vars")
+                 '(:features ("scholia" "scholia-vars")
 			     :entry-point-requires ("scholia-vars")
 			     :bound-by-the-entry-point ("scholia-mode"
-							,@(and (> emacs-major-version 29)
-							       '("scholia-mode--set-explicitly"
-								 "scholia-mode--suppress-set-explicitly"))
 							"scholia-mode-hook"
 							"scholia-mode-map")
 			     :unpublished-commands nil

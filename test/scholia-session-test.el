@@ -281,6 +281,20 @@ admits the writer it exists to refuse."
               (should (equal (scholia-session-name) "default"))))
         (delete-directory root t)))))
 
+(ert-deftest scholia-session-project-session-answers-for-any-root ()
+  (scholia-session-test--with-state
+    (let ((root (file-name-as-directory (make-temp-file "scholia-root-" t))))
+      (unwind-protect
+          (progn
+            (set-default 'scholia-project-sessions
+                         (list (cons (directory-file-name root) "project")))
+            (should (equal (scholia-project-session root) "project"))
+            (should (equal (scholia-project-session (directory-file-name root))
+                           "project"))
+            (should-not (scholia-project-session temporary-file-directory))
+            (should-not (scholia-project-session nil)))
+        (delete-directory root t)))))
+
 (ert-deftest scholia-session-project-binding-to-a-missing-file-falls-back ()
   "Opening a file whose project names a session that is gone falls back.
 The fallback belongs to the open, not to resolution: `scholia-session-name'

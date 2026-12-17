@@ -1115,6 +1115,32 @@ The root's sends are read from the store; a queued turn stays editable."
             (scholia-delete-annotation))
           (should-not (scholia-buffer-chains)))))))
 
+(ert-deftest scholia-core-typed-reply-refuses-deleting-its-root ()
+  "A root whose thread holds a typed reply, however deep, is not deleted."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "typed-under")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (scholia-mode 1)
+      (goto-char 1)
+      (scholia-annotate "the note")
+      (let* ((chain (scholia-core--select-chain))
+             (root (scholia-core--chain-id chain))
+             (file (buffer-file-name buffer)))
+        (scholia-reply-to "first" root)
+        (scholia-reply-to "deep" (scholia-core-test--reply-id "first"))
+        (scholia-save-annotations)
+        (scholia-core-test--add-send (scholia-core-test--reply-id "deep")
+                                     :queued "Q" :typing "T" :typed "T")
+        (cl-letf (((symbol-function 'completing-read)
+                   (lambda (_prompt candidates &rest _) (car (car candidates)))))
+          (scholia-core-test--refuses (scholia-delete-annotation)))
+        (should (scholia-buffer-chains))
+        (scholia-save-annotations)
+        (should (equal (scholia-core-test--texts
+                        (scholia-core-test--stored (scholia-session-file) file))
+                       '("deep" "first" "the note")))))))
+
 (ert-deftest scholia-core-replies-stay-with-the-thread-they-answer ()
   "A nested reply in one thread is never cached under another thread."
   (scholia-test-with-session-directory

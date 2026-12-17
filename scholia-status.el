@@ -685,24 +685,47 @@ On a session row the session is marked for a combined export instead."
                           (user-error "No annotation at point")))))
   (scholia-search-sends))
 
+(defun scholia-status--turns-under (entries)
+  "Return the annotations of ENTRIES and every stored reply under one.
+Each is taken as its entry holds it and as its session stores it now,
+however deep a reply stands."
+  (seq-mapcat
+   (lambda (entry)
+     (let* ((annotation (scholia-db-entry-annotation entry))
+            (record (scholia-db-entry-record entry))
+            (file (or (scholia-db-entry-file entry)
+                      (and record (scholia-db-record-file record))))
+            (stored (and file
+                         (scholia-db-record
+                          (scholia-session-file (scholia-db-entry-session entry))
+                          file)))
+            (known (append (scholia-db-record-annotations stored)
+                           (scholia-db-record-annotations record)))
+            (ids (cons (scholia-db-annotation-id annotation)
+                       (mapcar (lambda (reply) (scholia-db-annotation-id (cdr reply)))
+                               (scholia-thread-descendants annotation known)))))
+       (cons annotation
+             (seq-filter (lambda (turn) (member (scholia-db-annotation-id turn) ids))
+                         known))))
+   entries))
+
 (defun scholia-status-delete (entries)
   "Delete ENTRIES from their sessions.
 Buffers drawing one of them store what they hold first and are drawn
 again after, so a deleted annotation does not come back with their next
 save.  Interactively, the marked annotations, those in the region or the
 one at point are deleted once confirmed.  A turn typed to an agent
-among them refuses the deletion (AD-11)."
+among them, or a stored reply under one, refuses the deletion (AD-11)."
   (interactive
    (let ((entries (or (scholia-status--selected-entries)
                       (user-error "No annotation at point"))))
-     (scholia-thread-refuse-read-only
-      (mapcar #'scholia-db-entry-annotation entries))
+     (scholia-thread-refuse-read-only (scholia-status--turns-under entries))
      (unless (yes-or-no-p (format "Delete %s? "
                                   (scholia-status--count (length entries)
                                                          "annotation")))
        (user-error "Nothing deleted"))
      (list entries)))
-  (scholia-thread-refuse-read-only (mapcar #'scholia-db-entry-annotation entries))
+  (scholia-thread-refuse-read-only (scholia-status--turns-under entries))
   (dolist (entry entries)
     (let* ((record (scholia-db-entry-record entry))
            (file (or (scholia-db-entry-file entry)

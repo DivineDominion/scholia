@@ -194,6 +194,46 @@ Nil falls back to `scholia-export-format'."
                  (const :tag "Fenced YAML" yaml)))
 
 
+;;;; Review threads
+
+(defvar scholia-review-send-function nil
+  "Function delivering what a send selects in a session bound to an agent.
+It is called with the session name and the entries
+`scholia-thread-select-send' chose, each a file consed onto its turns,
+in place of rendering and typing them (AD-16).  It queues each turn for
+the bound agent, renders it in reference form and types it
+asynchronously, and is idempotent per turn and agent, keeping a `:queued'
+send already there (AD-17).  Nil leaves a bound session sending as an
+unbound one does.")
+
+(defvar scholia-thread-status-function nil
+  "Function giving the review status of a turn, or nil.
+It is called with the session name and the turn's annotation and returns
+one of `queued', `typing', `typed', `unconfirmed', `delivered', `working'
+and `answered', or nil for a turn with no review status.  The glimpse
+draws it as a glyph, the reference form prints it and the dashboard
+counts it (FR-1, FR-13, FR-18, AD-10).  Nil draws and counts none.")
+
+(defvar scholia-thread-popup-function nil
+  "Function opening the transcript popup of a thread, or nil.
+It is called with the session name, the file and the thread's root
+annotation, and shows the receiver session's transcript narrowed to the
+turns the thread opened, in a window of its own (AD-8, FR-16).  The
+reading view's promote key calls it, and so does stepping out on a frame
+without child frames.  With it nil there is no popup, and where child
+frames are missing as well the reading view is the thread buffer in a
+`display-buffer' window.")
+
+(defvar scholia-thread-reply-function nil
+  "Function opening the composer of a reply to a thread, or nil.
+It is called with the session name, the file and the thread's root
+annotation from the reply key of every thread view (AD-12, FR-17).  It
+hides the thread's pane while the composer is open, and on closing it
+writes the turn and redraws the thread through
+`scholia-reload-annotations'.  With it nil the reply key reads the reply
+as `scholia-reply-to' does.")
+
+
 ;;;; Appearance and behaviour
 
 (defcustom scholia-annotation-editor 'minibuffer

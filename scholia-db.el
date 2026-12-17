@@ -142,6 +142,29 @@ stay where they are."
    session-file
    (lambda (store) (scholia-db--publish store session-file))))
 
+(defun scholia-db-session-value (session-file key)
+  "Return the value the session in SESSION-FILE holds under KEY, or nil.
+KEY is a string naming a session-table row beside the header (TR-5)."
+  (ignore session-file key)
+  (error "Not implemented"))
+
+(defun scholia-db-set-session-value (session-file key value)
+  "Store VALUE under KEY in the session in SESSION-FILE, nil removing KEY.
+KEY is a string naming a session-table row beside the header; the header
+and every record are left as they stand, in one transaction (TR-5)."
+  (ignore session-file key value)
+  (error "Not implemented"))
+
+(defconst scholia-db-review-agent-key "review-agent"
+  "The session-table key a review binding is stored under.
+Its value is the herdr agent name the session is bound to (AD-22).")
+
+(defun scholia-db-session-review-agent (session-file)
+  "Return the herdr agent the session in SESSION-FILE is bound to, or nil.
+A session holding none is unbound and sends as it always has (AD-16)."
+  (ignore session-file)
+  (error "Not implemented"))
+
 
 ;;;; Records
 
@@ -228,6 +251,41 @@ save Emacs is about to make, nor revert it."
      (unless (scholia-store-record store file)
        (scholia-store-put-record store (scholia-db-make-record file nil nil)))
      (scholia-store-add-annotation store file reply))))
+
+(defun scholia-db-add-reply-with-send (session-file file reply send)
+  "Append REPLY carrying SEND to the record FILE keys in SESSION-FILE.
+The turn and its `:queued' send are one transaction, so a reply is never
+stored without the send that types it, nor queued without being stored
+\(FR-7, AD-3).  Return REPLY as stored."
+  (ignore session-file file reply send)
+  (error "Not implemented"))
+
+(defun scholia-db-add-agent-turn (session-file file turn)
+  "Append the agent TURN to the record FILE keys in SESSION-FILE, once.
+TURN carries the fields `scholia-db-annotation-set-agent' gives it.  When
+SESSION-FILE already holds a turn of TURN's session id and prompt id,
+nothing is written and that turn comes back; otherwise TURN is stored
+and returned.  The lookup and the write are one transaction (FR-10,
+AD-4)."
+  (ignore session-file file turn)
+  (error "Not implemented"))
+
+(defun scholia-db-make-id ()
+  "Return an id no other annotation of any session carries.
+It is the version 1 UUID a chain is given, minted for a turn written
+outside a buffer, such as an agent's reply or root (FR-2, FR-3)."
+  (error "Not implemented"))
+
+(defun scholia-db-add-root (session-file file start-line end-line text
+                                         &rest fields)
+  "Store a thread root on lines START-LINE to END-LINE of FILE in SESSION-FILE.
+TEXT is its note and FIELDS further key and value pairs it carries, the
+agent author fields and `:review-agent' among them.  The root covers the
+whole lines, takes its source context from FILE's text and a fresh id
+from `scholia-db-make-id', and is one annotation added to one record in
+one transaction.  Return the stored root (FR-3, AD-20)."
+  (ignore session-file file start-line end-line text fields)
+  (error "Not implemented"))
 
 
 ;;;; Entries
@@ -318,6 +376,53 @@ covers no text, so it passes nil for BEG, END and ANNOTATED-TEXT."
 (defun scholia-db-annotation-author (annotation)
   "Return who wrote ANNOTATION, or nil when that was not recorded."
   (plist-get annotation :author))
+
+(defconst scholia-db-author-kinds '(user agent)
+  "The kinds of author a turn has, the closed set `:author-kind' holds.")
+
+(defun scholia-db-annotation-author-kind (annotation)
+  "Return the kind of author ANNOTATION has, `user' or `agent'.
+An annotation carrying no `:author-kind' is the user's (AD-10)."
+  (ignore annotation)
+  (error "Not implemented"))
+
+(defun scholia-db-annotation-agent (annotation)
+  "Return the herdr agent name that wrote ANNOTATION, or nil for a user turn."
+  (ignore annotation)
+  (error "Not implemented"))
+
+(defun scholia-db-annotation-session-id (annotation)
+  "Return the receiver session ANNOTATION was written from, or nil.
+That is the harness `session_id' of the agent turn (FR-2, FR-10)."
+  (ignore annotation)
+  (error "Not implemented"))
+
+(defun scholia-db-annotation-prompt-id (annotation)
+  "Return the prompt whose `Stop' ANNOTATION was ingested from, or nil.
+With the session id it keys the agent turn, so one prompt adds at most
+one turn (AD-4)."
+  (ignore annotation)
+  (error "Not implemented"))
+
+(defun scholia-db-annotation-review-agent (annotation)
+  "Return the herdr agent the thread ANNOTATION heads is bound to, or nil.
+Only a root carries one, and it overrides the session's review binding
+for typing, `--mine', the `SessionStart' listing and the popup (AD-20)."
+  (ignore annotation)
+  (error "Not implemented"))
+
+(defun scholia-db-annotation-set-agent (annotation agent session-id
+                                                   &optional prompt-id)
+  "Return ANNOTATION written by AGENT from the receiver session SESSION-ID.
+It carries `:author-kind' `agent', AGENT, SESSION-ID and PROMPT-ID, the
+prompt it was ingested from when it was (FR-2, FR-10, AD-4)."
+  (ignore annotation agent session-id prompt-id)
+  (error "Not implemented"))
+
+(defun scholia-db-annotation-set-review-agent (annotation agent)
+  "Return the root ANNOTATION bound to the herdr agent AGENT (AD-20)."
+  (ignore annotation agent)
+  (error "Not implemented"))
 
 (defun scholia-db-annotation-revision (annotation)
   "Return the revision ANNOTATION describes, or nil for the working tree."
@@ -419,6 +524,71 @@ with that record.")
 (defun scholia-db-send-scope (send)
   "Return how much of the session SEND covered."
   (plist-get send :scope))
+
+(defun scholia-db-send-id (send)
+  "Return the id SEND is merged and updated by (AD-18)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-queued (send)
+  "Return when review queued SEND, or nil for a send review did not make.
+A send review makes is written `:queued' before anything is typed
+\(AD-3)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-typing (send)
+  "Return when typing SEND to its receiver session began, or nil (AD-3)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-typed (send)
+  "Return when SEND finished typing into its receiver session, or nil."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-delivered (send)
+  "Return when the receiver's transcript was found holding SEND, or nil.
+The transcript holds the turn's header in a user prompt record (AD-1,
+AD-19)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-agent (send)
+  "Return the herdr agent name SEND is typed to, or nil (AD-22)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-session-id (send)
+  "Return the receiver session SEND was typed into, or nil.
+The `:typing' mark records it, so an unconfirmed turn names the session
+to rescan (AD-23)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-transcript (send)
+  "Return the transcript of the receiver session SEND was typed into, or nil.
+The `:typing' mark records it beside the session id (AD-23)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-send-review-p (send)
+  "Return non-nil when review made SEND, which it marks `:queued'.
+Any other send counts as delivered for delivery alone: it is never
+retyped or scanned, never makes its turn read-only and never counts
+toward a review state (AD-17)."
+  (ignore send)
+  (error "Not implemented"))
+
+(defun scholia-db-update-send (session-file id send-id &rest fields)
+  "Merge FIELDS into the send SEND-ID of the annotation ID in SESSION-FILE.
+The annotation is found whatever file it is filed under, and FIELDS are
+merged field by field and monotonically: a `:typing', `:typed' or
+`:delivered' the send holds is never taken back (AD-18).  The read and
+the write are one transaction.  Return the updated send, or nil when
+SESSION-FILE holds no such send."
+  (ignore session-file id send-id fields)
+  (error "Not implemented"))
 
 (defun scholia-db-annotation-sends (annotation)
   "Return the sends ANNOTATION was part of, oldest first."

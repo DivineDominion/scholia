@@ -542,6 +542,21 @@ transaction open on.  `BEGIN' is issued as a statement for the reason
                   "REPLACE INTO session VALUES ('header', ?)"
                   (list (scholia-store--print session))))
 
+(defun scholia-store-session-value (store key)
+  "Return the value STORE's session table holds under KEY, or nil.
+KEY is a string naming a row beside the `header' row, which
+`scholia-store-session' reads; a review binding is one such row (TR-5)."
+  (ignore store key)
+  (error "Not implemented"))
+
+(defun scholia-store-put-session-value (store key value)
+  "Store VALUE under KEY in STORE's session table, or remove KEY for nil.
+KEY is a string naming a row beside the `header' row, which
+`scholia-store-put-session' writes; every other row is left as it
+stands (TR-5)."
+  (ignore store key value)
+  (error "Not implemented"))
+
 (defun scholia-store-files (store)
   "Return the files STORE carries a record for, oldest row first."
   (mapcar (lambda (row) (scholia-store--parse (car row)))

@@ -82,6 +82,44 @@ points, so a cycle an imported session carries terminates."
     (nreverse results)))
 
 
+;;;; What a send carries
+
+(defun scholia-thread-select-send (session-file entries)
+  "Return what a send from SESSION-FILE carries of ENTRIES.
+ENTRIES are files consed onto their turns, as `scholia-herdr-annotations'
+gives them, and the value has that shape, an entry left with no turn
+dropped.  A session bound to an agent applies the delivery filter: a
+turn with a `:typing' or later send to any receiver, one holding a
+pending `:queued' send and one an agent wrote are dropped, and a send
+review did not make counts as delivered (AD-17).  An unbound session
+keeps ENTRIES as they are.  Every send path selects through this one
+function (TR-1, AD-16)."
+  (ignore session-file entries)
+  (error "Not implemented"))
+
+
+;;;; Elision
+
+(defun scholia-thread-clip (text lines &optional hint)
+  "Return TEXT cut to its first LINES lines, saying how many more there are.
+The cut never falls inside a code fence: one still open at line LINES is
+cut before it opens.  Cut text ends in `… N more lines', followed by
+HINT when given; TEXT within LINES lines comes back as it is (AD-9,
+FR-13)."
+  (ignore text lines hint)
+  (error "Not implemented"))
+
+(defun scholia-thread-elide (thread lines)
+  "Return the glimpse of THREAD, its turns elided to fit a pane.
+THREAD is the thread's turns, its root first.  The value is a plist:
+`:root' the root, `:last' the last turn or nil for a root alone, each
+with its text clipped to LINES by `scholia-thread-clip', and `:folded'
+the number of turns between them, drawn as `… N earlier replies'
+\(FR-13, AD-7, AC-12)."
+  (ignore thread lines)
+  (error "Not implemented"))
+
+
 ;;;; The renderer
 
 (defun scholia-thread-render (annotations &optional color)

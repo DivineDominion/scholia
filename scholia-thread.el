@@ -83,6 +83,19 @@ points, so a cycle an imported session carries terminates."
     (nreverse results)))
 
 
+(defun scholia-thread-threads (annotations)
+  "Return the threads ANNOTATIONS form, each a list of its turns.
+A thread's turns come root first in the order `scholia-thread-walk'
+visits them, and the threads in the order their roots come."
+  (let ((threads nil))
+    (scholia-thread-walk annotations
+                         (lambda (turn depth)
+                           (if (zerop depth)
+                               (push (list turn) threads)
+                             (push turn (car threads)))))
+    (nreverse (mapcar #'reverse threads))))
+
+
 ;;;; What a send carries
 
 (defun scholia-thread--stored-turns (session-file)

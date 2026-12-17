@@ -214,6 +214,15 @@ Signal an ERT test failure when TEXT was not rendered."
         (should-not (equal (nth 2 lines) (nth 3 lines)))))))
 
 
+(ert-deftest scholia-thread-threads-gives-each-thread-its-turns-root-first ()
+  (should (equal (mapcar #'scholia-thread-test--ids
+                         (scholia-thread-threads (scholia-thread-test--thread)))
+                 '(("id-a" "id-b" "id-d" "id-c"))))
+  (should (equal (mapcar #'scholia-thread-test--ids
+                         (scholia-thread-threads (scholia-thread-test--orphaned-thread)))
+                 '(("id-a" "id-b") ("id-z" "id-y")))))
+
+
 ;;;; What a send carries
 
 (defun scholia-thread-test--sent (annotation &rest fields)

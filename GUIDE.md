@@ -322,6 +322,12 @@ Sessions 2  · 3 annotations · 1 unsent
       ↳ agreed, fixing
 ```
 
+A session bound to an agent for review adds what `scholia-thread-status-function` reports beside
+the unsent count, in its line and in the heading: `· N queued` for turns waiting to be typed,
+`· N unconfirmed` for turns typed but not yet found in the agent's transcript, and `· N unanswered`
+for threads whose last turn reached the agent with no answer after it. Unbound sessions show only
+the counts above.
+
 A filled circle in the session's colour marks a session drawn in buffers, a hollow one a hidden
 session. `●` marks a thread not sent yet and `✓` a sent one. `TAB` on a row shows the rest of the
 note, the source line and every send. `?` shows every key:

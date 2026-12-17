@@ -15,6 +15,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'eieio)
 (require 'magit-section)
 (require 'parse-time)
@@ -248,6 +249,51 @@ A thread is sent with its first note, so a reply counts for nothing."
                           (scholia-db-annotation-sends annotation)))))
              entries))
 
+(defconst scholia-status--review-states '(queued unconfirmed unanswered)
+  "The review states the dashboard counts, in the order it names them.")
+
+(defun scholia-status--bound-p (session)
+  "Return non-nil when SESSION is bound to an agent for review."
+  (and (scholia-db-session-review-agent (scholia-session-file session)) t))
+
+(defun scholia-status--review-counts (entries)
+  "Return how many of ENTRIES are in each of `scholia-status--review-states'.
+The value is an alist of each state and its count.  A turn counts as
+queued or unconfirmed by the status `scholia-thread-status-function'
+gives it, and a thread as unanswered when its last turn is delivered,
+the agent working or not, with no agent turn after it (FR-18).  Only
+sessions bound to an agent are asked, so an unbound one, its legacy
+sends included, counts for nothing, and so does every session while the
+function is nil (AD-17)."
+  (let ((counts (mapcar (lambda (state) (cons state 0)) scholia-status--review-states)))
+    (when scholia-thread-status-function
+      (pcase-dolist (`((,session . ,_file) . ,group)
+                     (seq-group-by (lambda (entry)
+                                     (cons (scholia-db-entry-session entry)
+                                           (scholia-db-entry-file entry)))
+                                   entries))
+        (when (scholia-status--bound-p session)
+          (dolist (thread (scholia-thread-threads
+                           (mapcar #'scholia-db-entry-annotation group)))
+            (let ((statuses (mapcar (lambda (turn)
+                                      (funcall scholia-thread-status-function
+                                               session turn))
+                                    thread)))
+              (dolist (status statuses)
+                (when (memq status '(queued unconfirmed))
+                  (cl-incf (alist-get status counts))))
+              (when (memq (car (last statuses)) '(delivered working))
+                (cl-incf (alist-get 'unanswered counts))))))))
+    counts))
+
+(defun scholia-status--review-meta (entries)
+  "Return the review counts of ENTRIES as the dashboard heads them.
+Each state with a count is named, and nothing is where none has one."
+  (mapconcat (pcase-lambda (`(,state . ,count))
+               (and (> count 0) (scholia-status--meta " · %d %s" count state)))
+             (scholia-status--review-counts entries)
+             ""))
+
 (defun scholia-status--first-line (annotation)
   "Return the first line of ANNOTATION's text, marking that more follow."
   (let ((lines (split-string (or (scholia-db-annotation-text annotation) "")
@@ -292,6 +338,7 @@ made shows as the target before anything is annotated into it."
      (and scholia-status--query
           (scholia-status--meta " of %d" total))
      (and (> unsent 0) (scholia-status--meta " · %d unsent" unsent))
+     (scholia-status--review-meta entries)
      (and scholia-status--query
           (concat "  " (propertize scholia-status--query
                                    'font-lock-face
@@ -385,6 +432,7 @@ A session drawn in buffers starts open and a hidden one closed."
         (scholia-status--meta "  · %s"
                               (scholia-status--count (length entries) "annotation"))
         (and (> unsent 0) (scholia-status--meta " · %d unsent" unsent))
+        (scholia-status--review-meta entries)
         (cond ((equal session target) (scholia-status--meta "  · target"))
               ((not shown) (scholia-status--meta "  · hidden"))))
       (pcase-dolist (`(,file . ,entries) files)

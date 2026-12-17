@@ -409,7 +409,8 @@ and nil comes back when neither says who."
               (scholia-db-save
                (scholia-session-file session) source located
                (scholia-buffer-checksum)
-               (unless additive unplaced) additive revision))))))))
+               (unless additive unplaced) additive revision))))
+        (scholia-core--state-put session :deleted nil)))))
 
 (defun scholia-save-annotations ()
   "Store every visible session's annotations under their owners."
@@ -452,11 +453,13 @@ changed palette shows at once and nothing is read back from disk."
 (defun scholia-core--reload-session (session source revision checksum)
   "Take up into this buffer what SESSION's record for SOURCE gained.
 REVISION is the one the buffer shows and CHECKSUM its fingerprint.  A
-root the buffer holds in no form is placed as a load places it, kept
-unplaced where its text is gone, and drawn; every chain's replies are
-read again and a chain whose replies changed is drawn again."
+root the buffer holds in no form and has not deleted since the last
+store is placed as a load places it, kept unplaced where its text is
+gone, and drawn; every chain's replies are read again and a chain whose
+replies changed is drawn again."
   (when-let* ((record (scholia-db-record (scholia-session-file session) source)))
-    (let* ((known (scholia-core--root-ids session))
+    (let* ((known (append (scholia-core--root-ids session)
+                          (scholia-core--state-get session :deleted)))
            (split (scholia-core--split-roots
                    (seq-remove (lambda (annotation)
                                  (or (scholia-db-annotation-reply-p annotation)
@@ -499,12 +502,12 @@ thread panes they change, without a revert (FR-19).  SESSION defaults
 to every session those buffers show.
 
 A reload only adds to a buffer and writes nothing.  The buffer's text
-and modified state, a chain not stored yet and a note edited but not
-saved stand as they are: a root the buffer holds keeps its text and
-place, and only its replies are read again.  A root the buffer does not
-hold is placed by its text as a load places it, and one whose text the
-buffer no longer holds is kept unplaced, so the next save stores it
-back."
+and modified state, a chain not stored yet, a note edited but not saved
+and a root deleted but not saved stand as they are: a root the buffer
+holds keeps its text and place, and only its replies are read again.  A
+root the buffer neither holds nor deleted is placed by its text as a
+load places it, and one whose text the buffer no longer holds is kept
+unplaced, so the next save stores it back."
   (let ((source (expand-file-name file)))
     (dolist (buffer (scholia-core--annotated-buffers))
       (with-current-buffer buffer
@@ -896,13 +899,18 @@ would store it."
 Once the annotation has replies, which of them goes is asked for as
 `scholia-reply-to' asks what it answers: the annotation itself, or one
 reply with the replies under it.  A turn typed to an agent among them
-refuses the deletion (AD-11)."
+refuses the deletion (AD-11).  A reply leaves the store at once, the
+annotation itself at the next save, and a reload meanwhile does not
+bring it back."
   (interactive)
   (if-let* ((chain (scholia-core--select-chain)))
       (let ((target (scholia-core--read-in-thread chain "Delete: ")))
         (if (equal target (scholia-core--chain-id chain))
-            (progn
+            (let ((owner (or (scholia-chain-owner chain) (scholia-session-name))))
               (scholia-core--refuse-sent chain)
+              (scholia-core--state-put
+               owner :deleted
+               (cons target (scholia-core--state-get owner :deleted)))
               (scholia-render-forget (overlay-get (car chain) 'scholia--chain-id))
               (mapc #'delete-overlay chain))
           (scholia-core--delete-reply chain target)))

@@ -7,11 +7,13 @@ model behind them and worked examples, read [GUIDE.md](GUIDE.md).
 
 - [Modes and keymaps](#modes-and-keymaps)
 - [Annotation commands](#annotation-commands)
+- [Thread views](#thread-views)
 - [Session commands](#session-commands)
 - [Search and export commands](#search-and-export-commands)
 - [Dashboard](#dashboard)
 - [Org Remark](#org-remark)
 - [herdr](#herdr)
+- [Review threads](#review-threads)
 - [Integration setup](#integration-setup)
 - [Pull requests](#pull-requests)
 - [Options](#options)
@@ -75,13 +77,14 @@ on.
 `C-c C-c`. Replace the text of the annotation at point, or of one of its replies, starting from the
 current text. Keeps the annotation's id, range, session, colour and replies, and a reply's place in
 the thread. Asks which annotation when point is in several, and which part of the thread once the
-annotation has replies.
+annotation has replies. Signals a `user-error` for a turn `scholia-thread-read-only-p` holds.
 
 ### scholia-delete-annotation
 
 `C-c C-d`. Delete the annotation at point and its note, or one of its replies with the replies
 under it. Asks which annotation when point is in several, and which part of the thread once the
-annotation has replies.
+annotation has replies. Signals a `user-error` when the turn, or a reply under it, is
+`scholia-thread-read-only-p`.
 
 ### scholia-reply-to
 
@@ -216,7 +219,7 @@ review counts.
 | `RET` | `scholia-status-visit` | visit the annotation or file at point; on a session, annotate into it |
 | `o` | `scholia-status-visit-other-window` | visit in another window |
 | `s` | `scholia-status-send` | send the marked annotations, those in the region, or the one at point to herdr |
-| `x` | `scholia-status-delete` | delete the marked annotations, those in the region, or the one at point |
+| `x` | `scholia-status-delete` | delete the marked annotations, those in the region, or the one at point; refuses when one is read-only |
 | `m` | `scholia-status-mark` | mark or unmark the annotations in the region or at point; on a session, mark it for export |
 | `M` | `scholia-status-unmark-all` | unmark everything |
 | `l` | `scholia-status-show-send-history` | browse recorded sends |
@@ -272,6 +275,79 @@ Module `scholia-herdr`, loaded with `(require 'scholia-herdr)`. Requires
 `scholia-herdr-annotations` returns the annotations a send of `point`, `region`, `file` or
 `session` would carry from the current buffer, replies included and grouped by file, without
 sending or recording them.
+
+Every send selects through `scholia-thread-select-send`. A session that `scholia-thread-review-p`
+holds for hands the selection to `scholia-review-send-function` instead of rendering and typing it,
+and a send of `point` or `region` there takes every reply of the threads it covers.
+
+## Review threads
+
+A review thread is a thread whose turns go to one herdr agent, the session's *binding* or the agent
+its root names. scholia stores the turns and their sends; the package behind the function
+variables under [Hooks and variables](#hooks-and-variables), such as Limen's `limen-review-mode`,
+binds sessions, types turns and confirms them. A *turn* is a thread's root or one of its replies.
+
+A session is bound while its session table holds an agent name under `scholia-db-review-agent-key`
+(`"review-agent"`). A root's `:review-agent` names the agent its thread talks to, over the
+session's.
+
+| Function | Module | Does |
+| --- | --- | --- |
+| `scholia-thread-review-p` SESSION-FILE | `scholia-thread` | non-nil when the session is bound and `scholia-review-send-function` is set |
+| `scholia-thread-select-send` SESSION-FILE ENTRIES | `scholia-thread` | what a send carries of ENTRIES, files consed onto turns; in a review session it drops agent turns, turns holding a pending `:queued` send and turns with a `:typing` or later send to any receiver |
+| `scholia-thread-read-only-p` TURN | `scholia-thread` | non-nil when a review send of TURN is typing, typed or delivered |
+| `scholia-thread-refuse-read-only` TURNS | `scholia-thread` | signal a `user-error` when one of TURNS is read-only |
+| `scholia-thread-threads` ANNOTATIONS | `scholia-thread` | the threads ANNOTATIONS form, each its turns, root first |
+| `scholia-thread-walk` ANNOTATIONS FUNCTION | `scholia-thread` | call FUNCTION with each turn and its depth, depth-first |
+| `scholia-thread-elide` THREAD LINES | `scholia-thread` | the glimpse of THREAD: plist `:root`, `:last`, `:folded` |
+| `scholia-thread-clip` TEXT LINES &optional HINT | `scholia-thread` | TEXT cut to LINES lines with `… N more lines`, never inside a code fence |
+| `scholia-thread-folded` COUNT &optional HINT | `scholia-thread` | the `… N earlier replies` line |
+| `scholia-thread-status-glyph` SESSION TURN | `scholia-thread` | the glyph of TURN's status, or nil |
+| `scholia-chain-at-point` | `scholia-core` | the thread at point: plist `:session`, `:file`, `:root`, `:turn`, or nil |
+| `scholia-chain-thread` CHAIN | `scholia-core` | the thread CHAIN heads: plist `:session`, `:file`, `:root` |
+| `scholia-reload-annotations` FILE &optional SESSION | `scholia-core` | take up what the store gained for FILE in every buffer visiting it and redraw, without a revert |
+| `scholia-project-session` ROOT | `scholia-core` | the session assigned to the project at ROOT, or nil |
+| `scholia-db-session-value` SESSION-FILE KEY | `scholia-db` | the session-table value under KEY, or nil |
+| `scholia-db-set-session-value` SESSION-FILE KEY VALUE | `scholia-db` | store VALUE under KEY; nil removes it |
+| `scholia-db-session-review-agent` SESSION-FILE | `scholia-db` | the agent the session is bound to, or nil |
+| `scholia-db-add-root` SESSION-FILE FILE START-LINE END-LINE TEXT &rest FIELDS | `scholia-db` | store a root over whole lines of FILE, with a fresh id |
+| `scholia-db-add-reply-with-send` SESSION-FILE FILE REPLY SEND | `scholia-db` | store REPLY and its send in one transaction |
+| `scholia-db-add-agent-turn` SESSION-FILE FILE TURN | `scholia-db` | store an agent's turn once per session id and prompt id |
+| `scholia-db-update-send` SESSION-FILE ID SEND-ID &rest FIELDS | `scholia-db` | merge FIELDS into a send; `:typing`, `:typed`, `:delivered` and `:dropped` are never taken back |
+| `scholia-db-make-send` &rest FIELDS | `scholia-db` | a send record stamped now, with a fresh `:send-id` |
+| `scholia-db-make-id` | `scholia-db` | a fresh version 1 UUID |
+| `scholia-export-turn-reference` TURN | `scholia-export` | `[ID] text` |
+| `scholia-export-thread-reference` ROOT FILE | `scholia-export` | `[thread ROOT] @file:lines` |
+| `scholia-export-thread-payload` SESSION FILE THREAD &optional MARKED | `scholia-export` | the thread in reference form: its line, the quoted anchor, each turn with author and status, MARKED behind `▶ ` |
+| `scholia-export-turn-payload` FILE THREAD TURN &optional INTRODUCE | `scholia-export` | the text typing TURN: the thread line, `in reply to [ID]` when TURN answers an earlier turn than the last, and TURN; INTRODUCE, a session name, adds the quoted anchor and a line naming the session and `limen annotations show ROOT` |
+
+A turn an agent wrote holds these fields beside an annotation's own:
+
+| Field | Accessor | Holds |
+| --- | --- | --- |
+| `:author-kind` | `scholia-db-annotation-author-kind` | `user`, the default, or `agent` |
+| `:agent` | `scholia-db-annotation-agent` | the herdr agent name |
+| `:session-id` | `scholia-db-annotation-session-id` | the receiver session it was written from |
+| `:prompt-id` | `scholia-db-annotation-prompt-id` | the prompt whose end it was taken from |
+| `:review-agent` | `scholia-db-annotation-review-agent` | on a root, the agent its thread talks to |
+
+`scholia-db-annotation-set-agent` ANNOTATION AGENT SESSION-ID &optional PROMPT-ID sets the first
+four, and `scholia-db-annotation-set-review-agent` ANNOTATION AGENT the last.
+
+Each entry of a turn's `:sends` is a plist. A review send holds `:queued`; every other send counts
+as delivered and never makes a turn read-only.
+
+| Field | Accessor | Holds |
+| --- | --- | --- |
+| `:send-id` | `scholia-db-send-id` | the id sends are merged and updated by |
+| `:queued` | `scholia-db-send-queued` | when review queued it; `scholia-db-send-review-p` tests for it |
+| `:typing` | `scholia-db-send-typing` | when typing it began |
+| `:typed` | `scholia-db-send-typed` | when typing it ended |
+| `:delivered` | `scholia-db-send-delivered` | when the receiver's transcript was found holding it |
+| `:dropped` | `scholia-db-send-dropped` | when review dropped it untyped, its turn having arrived through another send |
+| `:agent` | `scholia-db-send-agent` | the herdr agent it is typed to |
+| `:session-id` | `scholia-db-send-session-id` | the receiver session it was typed into |
+| `:transcript` | `scholia-db-send-transcript` | that session's transcript file |
 
 ## Integration setup
 
@@ -434,6 +510,7 @@ they belong to, and returns a string.
 | `scholia-location-functions` | abnormal hook | called with a buffer position; returns a source location plist or nil |
 | `scholia-source-functions` | abnormal hook | called with an operation, an access plist and an annotation; handles one source kind |
 | `scholia-render-color-function` | buffer-local variable | called with the owner, chain id and reply; returns a note's colour, or nil for the session's |
+| `scholia-review-send-function` | variable | called with the session and what `scholia-thread-select-send` chose, in place of rendering and typing a bound session's send; nil sends as unbound |
 | `scholia-render-thread-views` | buffer-local variable | non-nil draws threads as glimpses with status glyphs; nil draws every turn whole, as forge's diff buffers do |
 | `scholia-thread-status-function` | variable | called with the session and a turn; returns its review status, or nil for none |
 | `scholia-thread-popup-function` | variable | called with the session, file and thread root; opens the thread's transcript popup, or nil for none |

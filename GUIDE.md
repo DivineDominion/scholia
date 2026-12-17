@@ -144,6 +144,11 @@ thread they act on, the way `scholia-reply-to` asks what a reply answers: the an
 offered first, or any reply, indented by its depth. Editing a reply opens it with its own text and
 keeps its place in the thread; deleting one takes the replies under it with it.
 
+A turn typed to an agent is read-only: once a review send of it is typing, typed or delivered,
+editing or deleting it, or deleting a reply above it, stops with "A turn typed to an agent is
+read-only; add a new turn instead". Roots count too, and so does the dashboard's `x`. A turn only
+queued stays editable, as does one sent any other way. A correction is a new reply.
+
 ## Replies and threads
 
 `scholia-reply-to`, on `C-c C-r` through `scholia-view-reply`, reads a reply in the minibuffer and stores it under the annotation at
@@ -439,6 +444,32 @@ and `scholia-export-compact-quote` are its templates. A `yaml` send carries the 
 keys of one fenced document. After a successful
 send, every annotation sent records where it went and when; `scholia-search-sends` and the
 dashboard read those records. `scholia-send-functions` runs after each recorded send.
+
+### Review sessions
+
+A session can be bound to one herdr agent for review; Limen's `limen-review-mode` and
+`limen review start` make the binding, and a root can name another agent for its own thread. While
+the package that binds it sets `scholia-review-send-function`, every send of a bound session, from
+these commands, the dashboard or Limen's message field, goes to that function instead of being
+rendered and typed. It carries each thread whole, and only the user's turns that no review send has
+queued or typed yet: agent turns and turns already on their way are left out, and a send scholia
+made before the binding counts as delivered. The turns then reach the agent one at a time in
+reference form:
+
+```text
+[thread 1b4e28ba-2fa1-11d2-883f-0016d3cca427] @src/app.py:40-41
+> def load(path):
+>     return json.load(open(path))
+Review session review; `limen annotations show 1b4e28ba-2fa1-11d2-883f-0016d3cca427` prints the thread.
+[1b4e28ba-2fa1-11d2-883f-0016d3cca427] Who closes this file?
+```
+
+The thread's first delivery to an agent session carries the quoted anchor and the line naming the
+session; later turns carry the thread line, `in reply to [ID]` when they answer an earlier turn than
+the last, and `[ID] text`. Each turn then shows its status in the glimpse, the reading view and the
+dashboard: `◷` queued, `✎` typing, `✓` typed, `?` unconfirmed, `✓✓` delivered, `⋯` the agent working
+on it, `↩` answered. An agent's answers come back as turns of the thread, the agent's name their
+author. Unbound sessions send as described above.
 
 ## Integrations
 

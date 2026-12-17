@@ -163,11 +163,15 @@ opens with its glyph from `scholia-thread-status-glyphs`.
 
 `scholia-view-step` (`C-c C-o`) steps the thread at point out of its glimpse. A thread that fits the
 window is drawn whole in place first; the next step, or the first for a thread too tall, opens its
-reading view: a buffer of its own beside the code, headed by the file, the line and the text the
+reading view: a buffer of its own, headed by the file, the line and the text the
 annotation covers, with one section per turn under its id, author and status. Turns render through
-lectio where it is installed, and as plain text otherwise. `scholia-view-step-back` (`C-c C-b`), or
-`q` in the reading view, steps back in: it closes the reading view, killing its buffer, and then
-draws the thread as its glimpse again.
+lectio where it is installed, and as plain text otherwise. On a graphic frame with a cera that
+provides `cera-slide-over`, the view slides over the right part of the window and keeps the
+annotated line visible to its left; elsewhere it opens the transcript popup
+`scholia-thread-popup-function` names, or without one shows the buffer in a window of its own. `p`
+in the reading view trades it for that popup. `scholia-view-step-back` (`C-c C-b`), or `q` in the
+reading view, steps back in: it closes the reading view, killing its buffer, and then draws the
+thread as its glimpse again.
 
 `C-c C-r` replies from the glimpse and the thread in place, and `r` from the reading view. It opens
 the composer `scholia-thread-reply-function` names; without one it reads the reply in the minibuffer

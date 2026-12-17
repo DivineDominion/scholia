@@ -900,7 +900,7 @@ bring it back."
       (let ((target (scholia-core--read-in-thread chain "Delete: ")))
         (if (equal target (scholia-core--chain-id chain))
             (let ((owner (or (scholia-chain-owner chain) (scholia-session-name))))
-              (scholia-core--refuse-sent chain)
+              (scholia-core--refuse-sent-thread chain)
               (scholia-core--state-put
                owner :deleted
                (cons target (scholia-core--state-get owner :deleted)))
@@ -1009,20 +1009,34 @@ answer is a cons of the ids taken out and the replies left."
         (scholia-locate-location-source-id
          (scholia-locate-source 'capture (overlay-start (car chain))))))
 
+(defun scholia-core--known-turns (chain)
+  "Return the turns CHAIN's record stores, then the replies its buffer holds."
+  (let* ((record (scholia-core--chain-record chain))
+         (stored (and (cdr record) (scholia-db-record (car record) (cdr record)))))
+    (append (scholia-db-record-annotations stored)
+            (mapcar #'cdr (alist-get (overlay-get (car chain) 'scholia--chain-id)
+                                     scholia--replies)))))
+
 (defun scholia-core--refuse-sent (chain &optional ids)
   "Signal a `user-error' when a turn of CHAIN's thread IDS names is sent.
 IDS default to CHAIN's annotation.  Each turn is judged by what the
 store holds of it as well, since a root's sends are kept there alone
 \(AD-11)."
-  (let* ((ids (or ids (list (scholia-core--chain-id chain))))
-         (record (scholia-core--chain-record chain))
-         (stored (and (cdr record) (scholia-db-record (car record) (cdr record)))))
+  (let ((ids (or ids (list (scholia-core--chain-id chain)))))
     (scholia-thread-refuse-read-only
      (seq-filter (lambda (turn) (member (scholia-db-annotation-id turn) ids))
-                 (append (scholia-db-record-annotations stored)
-                         (mapcar #'cdr (alist-get (overlay-get (car chain)
-                                                               'scholia--chain-id)
-                                                  scholia--replies)))))))
+                 (scholia-core--known-turns chain)))))
+
+(defun scholia-core--refuse-sent-thread (chain)
+  "Signal a `user-error' when CHAIN's annotation or a reply under it is sent.
+The replies are those the store or the buffer holds, however deep
+\(AD-11)."
+  (scholia-core--refuse-sent
+   chain
+   (cons (scholia-core--chain-id chain)
+         (mapcar (lambda (entry) (scholia-db-annotation-id (cdr entry)))
+                 (scholia-thread-descendants (scholia-core--chain-annotation chain)
+                                             (scholia-core--known-turns chain))))))
 
 (defun scholia-core--delete-reply (chain id)
   "Delete the reply ID under CHAIN, and the replies under it, from its session.

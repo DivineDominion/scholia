@@ -49,21 +49,23 @@ clone reach the same record."
   "Return the session a buffer annotates into when nothing else binds one."
   (or (default-value 'scholia-session) "default"))
 
-(defun scholia-core--project-session ()
-  "Return the session assigned to the project this buffer belongs to.
+(defun scholia-project-session (root)
+  "Return the session assigned to the project at ROOT, or nil.
 The assignments configured in `scholia-project-sessions' are searched
 before the ones `scholia-session-assign-project' stored, so a project
 answers to its configuration whatever a past assignment left behind.
 Both sides of the lookup are expanded and slash-terminated, so a root
 configured as \"~/src/foo\" answers for a project rooted at
 \"/home/me/src/foo/\"."
-  (let ((root (scholia--directory-name
-               (funcall scholia-project-root-function))))
-    (when root
-      (cdr (seq-find (lambda (entry)
-                       (equal (scholia--directory-name (car entry)) root))
-                     (append scholia-project-sessions
-                             (scholia-stored-assignments)))))))
+  (when-let* ((directory (scholia--directory-name root)))
+    (cdr (seq-find (lambda (entry)
+                     (equal (scholia--directory-name (car entry)) directory))
+                   (append scholia-project-sessions
+                           (scholia-stored-assignments))))))
+
+(defun scholia-core--project-session ()
+  "Return the session assigned to the project this buffer belongs to."
+  (scholia-project-session (funcall scholia-project-root-function)))
 
 (defun scholia-session-name ()
   "Return the name of the session this buffer annotates into.

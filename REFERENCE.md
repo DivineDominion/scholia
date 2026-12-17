@@ -190,9 +190,9 @@ only, `kill-ring` to copy it, `buffer` to show it, or a file name to write it. `
 
 `scholia-dispatch` (`C-c C-s`), module `scholia-transient`, autoloaded from `scholia`, offers the
 commands above in four groups: Annotate, Session, Send and View. Its `r` replies through
-`scholia-view-reply`, and the View group steps out with `o` and back with `b`. An action the dashboard offers too
-is on the dashboard's key. The Send group's herdr entries show only where `scholia-herdr` can be
-loaded.
+`scholia-view-reply`, and the View group steps out with `o` and back with `b`. An action the
+dashboard offers too is on the dashboard's key. The Send group's herdr entries show only where
+`scholia-herdr` can be loaded.
 
 ## Dashboard
 
@@ -203,6 +203,12 @@ thread under its file. A session drawn in buffers starts open, a hidden one clos
 is one row: a mark gutter, `●` for a thread not sent yet or `✓` for a sent one, the note's first
 line, its line and the time it was last sent. Opening a row shows the rest of its note, the source
 line and every send. `scholia-status-display-action` chooses how the buffer is shown.
+
+The heading and each session's line count its annotations and the threads not sent yet. For a
+session bound to an agent for review they add, from `scholia-thread-status-function`, the turns
+queued, the turns unconfirmed and the threads unanswered: those whose last turn is delivered, the
+agent working on it or not. Unbound sessions, and every session while the function is nil, show no
+review counts.
 
 | Key | Command | Does |
 | --- | --- | --- |

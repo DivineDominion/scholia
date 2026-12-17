@@ -420,5 +420,65 @@ bound session without a review function sends its new turns to herdr."
         (should-not reviewed)
         (should-not sent)))))
 
+(ert-deftest scholia-status-09-counts-review-states-of-bound-sessions ()
+  "AC-16: queued and unconfirmed turns and unanswered threads are counted.
+An unbound session, legacy sends and all, shows today's counts only."
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let* ((scholia-project-root-function (lambda () nil))
+           (default-session (default-value 'scholia-session))
+           (sent (lambda (annotation)
+                   (plist-put annotation :sends
+                              (list (scholia-db-make-send :kind 'agent :target "t")))))
+           (statuses '(("a" . delivered) ("a1" . queued) ("b" . unconfirmed)
+                       ("c" . delivered) ("d" . answered) ("p" . queued)))
+           (asked nil)
+           (scholia-thread-status-function
+            (lambda (session turn)
+              (push session asked)
+              (alist-get (scholia-db-annotation-id turn) statuses nil nil #'equal))))
+      (unwind-protect
+          (progn
+            (dolist (name '("bound" "plain"))
+              (scholia-db-create-session (scholia-session-file name)))
+            (scholia-db-set-session-value (scholia-session-file "bound")
+                                          scholia-db-review-agent-key "claude")
+            (scholia-db-store-record
+             (scholia-session-file "bound")
+             (scholia-db-make-record
+              "/tmp/bound.el"
+              (list (funcall sent (scholia-status-test--annotation "a" "asked"))
+                    (scholia-status-test--annotation "a1" "queued reply" "a")
+                    (funcall sent (scholia-status-test--annotation "b" "unconfirmed"))
+                    (funcall sent (scholia-status-test--annotation "c" "unanswered"))
+                    (funcall sent (scholia-status-test--annotation "d" "answered"))
+                    (scholia-db-annotation-set-agent
+                     (scholia-status-test--annotation "d1" "the answer" "d")
+                     "claude" "s1"))
+              "c"))
+            (scholia-db-store-record
+             (scholia-session-file "plain")
+             (scholia-db-make-record
+              "/tmp/plain.el"
+              (list (funcall sent (scholia-status-test--annotation "p" "legacy send")))
+              "c"))
+            (setq-default scholia-session "plain")
+            (with-current-buffer (scholia-status)
+              (should (string-match-p
+                       (concat "\\`Sessions 2  · 7 annotations"
+                               " · 1 queued · 1 unconfirmed · 1 unanswered\\'")
+                       (scholia-status-test--line "Sessions")))
+              (should (string-match-p
+                       "bound  · 6 annotations · 1 queued · 1 unconfirmed · 1 unanswered  · "
+                       (scholia-status-test--line " bound ")))
+              (should (string-match-p "plain  · 1 annotation  · target\\'"
+                                      (scholia-status-test--line " plain ")))
+              (should-not (member "plain" asked))
+              (let ((scholia-thread-status-function nil))
+                (scholia-status-refresh)
+                (should (string-match-p "\\`Sessions 2  · 7 annotations\\'"
+                                        (scholia-status-test--line "Sessions"))))))
+        (setq-default scholia-session default-session)))))
+
 (provide 'scholia-status-test)
 ;;; scholia-status-test.el ends here

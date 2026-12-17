@@ -458,6 +458,15 @@ changed palette shows at once and nothing is read back from disk."
         (scholia-refresh-chain-face chain)
         (scholia-render-chain chain)))))
 
+(defun scholia-reload-annotations (file &optional session)
+  "Reload FILE's annotations of SESSION from the store and redraw them.
+Every buffer visiting FILE takes up the turns another writer stored
+meanwhile, an agent's turns and replies among them, and redraws the
+thread panes they change, without a revert (FR-19).  SESSION defaults
+to every session those buffers show."
+  (ignore file session)
+  (error "Not implemented"))
+
 (defun scholia-core--disarm-quit-save ()
   "Drop the quit save once this buffer is the last that needed it.
 The `kill-emacs-hook' entry is one for all of Emacs, so removing it
@@ -793,6 +802,14 @@ editor stores annotations after accepting input and removing its field."
              (selected
               (completing-read "Annotation: " candidates nil t)))
         (cdr (assoc-string selected candidates)))))))
+
+(defun scholia-chain-at-point ()
+  "Return the thread at point and the turn of it point is on, or nil.
+The value is a plist: `:session' the session the thread is stored in,
+`:file' the file it annotates, `:root' its root annotation and `:turn'
+the turn point is on, the root where point is on the annotated text.
+Nil comes back where point is on no annotation (FR-17, AD-10)."
+  (error "Not implemented"))
 
 (defun scholia-delete-annotation ()
   "Delete the selected annotation at point and the note drawn for it.

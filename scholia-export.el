@@ -180,6 +180,45 @@ else."
             (scholia-db-annotation-column annotation))))
 
 
+;;;; The reference form
+
+(defun scholia-export-turn-reference (turn)
+  "Return TURN as the reference an agent quotes it by, `[ID] text'.
+The form ignores `scholia-export-format', so a turn reads the same in
+every payload and in every fetched thread (AD-2, FR-1)."
+  (ignore turn)
+  (error "Not implemented"))
+
+(defun scholia-export-thread-reference (root file)
+  "Return the line naming the thread ROOT heads in FILE.
+It reads `[thread ROOT] @file:lines', with ROOT's id, FILE relative to
+`scholia-export-directory' or else the project root, and the lines ROOT
+covers (AD-2)."
+  (ignore root file)
+  (error "Not implemented"))
+
+(defun scholia-export-thread-payload (session file thread &optional marked)
+  "Return THREAD of FILE in SESSION in the reference form an agent reads.
+THREAD is the thread's turns, its root first, in the order
+`scholia-thread-walk' visits them.  The form opens with the thread's
+reference line and the root's quoted anchor, then gives every turn as
+its reference with its author and the status
+`scholia-thread-status-function' gives it, nil drawing none.  MARKED is
+the id of a turn the form marks (FR-1, AD-2, AC-1)."
+  (ignore session file thread marked)
+  (error "Not implemented"))
+
+(defun scholia-export-turn-payload (file thread turn &optional introduce)
+  "Return the payload typing TURN of THREAD in FILE to an agent.
+It carries the thread's reference line, the id TURN replies to when that
+is not the last turn of THREAD before it, and TURN as its reference.
+INTRODUCE, the review session's name, marks the thread's first delivery
+to a receiver session: the payload then adds the root's quoted anchor
+and a line naming INTRODUCE and `limen annotations show ROOT' (AD-2)."
+  (ignore file thread turn introduce)
+  (error "Not implemented"))
+
+
 ;;;; The rustc format
 
 (defun scholia-export--diagnostic (thread name)

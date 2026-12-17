@@ -20,6 +20,7 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'scholia-vars)
 (require 'scholia-db)
 (require 'scholia-color)
 
@@ -151,14 +152,45 @@ not make leave it editable (AD-11, AD-17)."
 
 ;;;; Elision
 
+(defconst scholia-thread--fence-regexp "\\`[ \t]*\\(?:```\\|~~~\\)"
+  "Matches a line opening or closing a code fence.")
+
+(defun scholia-thread--fence-safe-count (lines count)
+  "Return COUNT, or less where the first COUNT of LINES end inside a fence.
+The count then stops before the line opening that fence."
+  (let ((open nil))
+    (seq-do-indexed (lambda (line index)
+                      (when (string-match-p scholia-thread--fence-regexp line)
+                        (setq open (unless open index))))
+                    (seq-take lines count))
+    (or open count)))
+
+(defun scholia-thread--hinted (text hint)
+  "Return TEXT followed by `: HINT', or TEXT alone where HINT is nil."
+  (if hint (concat text ": " hint) text))
+
 (defun scholia-thread-clip (text lines &optional hint)
   "Return TEXT cut to its first LINES lines, saying how many more there are.
 The cut never falls inside a code fence: one still open at line LINES is
 cut before it opens.  Cut text ends in `… N more lines', followed by
 HINT when given; TEXT within LINES lines comes back as it is (AD-9,
 FR-13)."
-  (ignore text lines hint)
-  (error "Not implemented"))
+  (let ((all (split-string text "\n")))
+    (if (<= (length all) lines)
+        text
+      (let* ((kept (scholia-thread--fence-safe-count all lines))
+             (cut (- (length all) kept)))
+        (concat (mapconcat (lambda (line) (concat line "\n")) (seq-take all kept) "")
+                (scholia-thread--hinted
+                 (format "… %d more line%s" cut (if (= cut 1) "" "s"))
+                 hint))))))
+
+(defun scholia-thread-folded (count &optional hint)
+  "Return the line standing for COUNT turns a view folds away.
+It reads `… N earlier replies', followed by HINT when given (FR-13)."
+  (scholia-thread--hinted
+   (format "… %d earlier repl%s" count (if (= count 1) "y" "ies"))
+   hint))
 
 (defun scholia-thread-elide (thread lines)
   "Return the glimpse of THREAD, its turns elided to fit a pane.
@@ -167,8 +199,22 @@ THREAD is the thread's turns, its root first.  The value is a plist:
 with its text clipped to LINES by `scholia-thread-clip', and `:folded'
 the number of turns between them, drawn as `… N earlier replies'
 \(FR-13, AD-7, AC-12)."
-  (ignore thread lines)
-  (error "Not implemented"))
+  (let ((clip (lambda (turn)
+                (scholia-db-annotation-set-text
+                 turn (scholia-thread-clip (scholia-db-annotation-text turn)
+                                           lines)))))
+    (list :root (funcall clip (car thread))
+          :last (and (cdr thread) (funcall clip (car (last thread))))
+          :folded (max 0 (- (length thread) 2)))))
+
+(defun scholia-thread-status-glyph (session turn)
+  "Return the glyph marking TURN of SESSION with its review status, or nil.
+The status is what `scholia-thread-status-function' gives, and the glyph
+its entry in `scholia-thread-status-glyphs'; nil comes back while the
+function is nil or gives no status (FR-13)."
+  (when-let* ((status (and scholia-thread-status-function
+                           (funcall scholia-thread-status-function session turn))))
+    (alist-get status scholia-thread-status-glyphs)))
 
 
 ;;;; The renderer

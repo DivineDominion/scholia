@@ -312,6 +312,8 @@ All options belong to the customization group `scholia`.
 | `scholia-emphasis-shade` | natural number | 30 | percent the annotation under point deepens |
 | `scholia-reply-tint-step` | float | 0.35 | share of saturation a reply loses per level |
 | `scholia-render-reply-indent` | natural number | 2 | columns a reply is set in per level |
+| `scholia-thread-glimpse-lines` | natural number | 8 | lines of the root and of the last turn a thread's glimpse shows |
+| `scholia-thread-status-glyphs` | alist of status and string | `◷` `✎` `✓` `?` `✓✓` `⋯` `↩` | glyph marking a turn queued, typing, typed, unconfirmed, delivered, working or answered |
 | `scholia-record-authors` | boolean | t | record who wrote each new annotation and reply |
 | `scholia-annotation-authors` | boolean | nil | draw who wrote each annotation and reply |
 | `scholia-author-icon` | nil or string | `"nf-md-at"` | Nerd Font glyph in front of an author |
@@ -379,6 +381,8 @@ they belong to, and returns a string.
 | `scholia-location-functions` | abnormal hook | called with a buffer position; returns a source location plist or nil |
 | `scholia-source-functions` | abnormal hook | called with an operation, an access plist and an annotation; handles one source kind |
 | `scholia-render-color-function` | buffer-local variable | called with the owner, chain id and reply; returns a note's colour, or nil for the session's |
+| `scholia-render-thread-views` | buffer-local variable | non-nil draws threads as glimpses with status glyphs; nil draws every turn whole, as forge's diff buffers do |
+| `scholia-thread-status-function` | variable | called with the session and a turn; returns its review status, or nil for none |
 
 The source operations are `retrieve`, `open` and `describe`. The built-in access kinds are `file`,
 `git` and `buffer`.

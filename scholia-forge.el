@@ -28,6 +28,7 @@
 (require 'scholia-locate)
 (require 'scholia-overlay)
 (require 'scholia-render)
+(require 'scholia-thread)
 (require 'scholia-core)
 
 (declare-function forge-current-pullreq "ext:forge-pullreq" (&optional demand))
@@ -265,16 +266,14 @@ the parsed answer; without one it waits, and signals
   "Return BODY as a note shows it."
   (string-trim (string-replace "\r" "" (or body ""))))
 
+(defun scholia-forge--show-thread-key ()
+  "Return the key `scholia-forge-show-thread' is on, for a note to name."
+  (substitute-command-keys
+   "\\<scholia-forge-mode-map>\\[scholia-forge-show-thread]"))
+
 (defun scholia-forge--clip (text lines)
   "Return TEXT cut to its first LINES lines, saying how many more there are."
-  (let ((all (split-string text "\n")))
-    (if (<= (length all) lines)
-        text
-      (concat (string-join (seq-take all lines) "\n")
-              (format "\n… %d more line%s: %s" (- (length all) lines)
-                      (if (= (- (length all) lines) 1) "" "s")
-                      (substitute-command-keys
-                       "\\<scholia-forge-mode-map>\\[scholia-forge-show-thread]"))))))
+  (scholia-thread-clip text lines (scholia-forge--show-thread-key)))
 
 (defun scholia-forge--clipped (annotation)
   "Return ANNOTATION with its text cut to `scholia-forge-note-lines'."
@@ -594,10 +593,8 @@ note shows cut to `scholia-forge-note-lines' each."
                       (car range) (cdr range)
                       (concat (plist-get (scholia-forge--clipped root) :text)
                               (when (> hidden 0)
-                                (format "\n… %d earlier repl%s: %s" hidden
-                                        (if (= hidden 1) "y" "ies")
-                                        (substitute-command-keys
-                                         "\\<scholia-forge-mode-map>\\[scholia-forge-show-thread]"))))
+                                (concat "\n" (scholia-thread-folded
+                                              hidden (scholia-forge--show-thread-key)))))
                       nil "github")))
     (let ((id (overlay-get (car chain) 'scholia--chain-id)))
       (put id 'scholia-core--id (plist-get root :id))
@@ -659,6 +656,7 @@ longer has is outdated, and nil."
     (setq-local scholia-reply-tint-step scholia-forge-reply-tint-step)
     (setq-local scholia-render-color-function #'scholia-forge--color)
     (setq-local scholia-note-placement scholia-forge-note-placement)
+    (setq-local scholia-render-thread-views nil)
     (let* ((remote (mapcar #'scholia-forge--remote-annotation
                            (scholia-forge--get :comments)))
            (drafts (scholia-forge--drafts))

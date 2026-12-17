@@ -233,6 +233,25 @@ writes the turn and redraws the thread through
 `scholia-reload-annotations'.  With it nil the reply key reads the reply
 as `scholia-reply-to' does.")
 
+(defcustom scholia-thread-glimpse-lines 8
+  "How many lines of a turn a thread's glimpse shows before it is cut short.
+The glimpse shows the thread's root and its last turn, each cut to this
+many lines, and folds every turn between them into one line (FR-13)."
+  :type 'natnum)
+
+(defcustom scholia-thread-status-glyphs
+  '((queued . "◷")
+    (typing . "✎")
+    (typed . "✓")
+    (unconfirmed . "?")
+    (delivered . "✓✓")
+    (working . "⋯")
+    (answered . "↩"))
+  "Glyphs a thread view marks a turn with, by its review status.
+The status is what `scholia-thread-status-function' gives the turn; a
+status missing here draws no glyph."
+  :type '(alist :key-type symbol :value-type string))
+
 
 ;;;; Appearance and behaviour
 

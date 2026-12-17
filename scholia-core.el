@@ -873,15 +873,21 @@ several threads covering point the first in buffer order is taken.  The
 root is the annotation as a save would store it: the buffer's text and
 place over the fields only the store holds, such as its sends."
   (when-let* ((chain (car (scholia-chains-at))))
-    (pcase-let* ((`(,session-file . ,source) (scholia-core--chain-record chain))
-                 (record (and source (scholia-db-record session-file source)))
-                 (root (scholia-db--carry-forward
-                        (scholia-core--chain-annotation chain)
-                        (scholia-db-record-annotations record))))
-      (list :session (or (scholia-chain-owner chain) (scholia-session-name))
-            :file source
-            :root root
-            :turn root))))
+    (let ((thread (scholia-chain-thread chain)))
+      (append thread (list :turn (plist-get thread :root))))))
+
+(defun scholia-chain-thread (chain)
+  "Return the thread CHAIN heads, as `scholia-chain-at-point' names it.
+The value is a plist: `:session' the session the thread is stored in,
+`:file' the file it annotates and `:root' its root annotation as a save
+would store it."
+  (pcase-let* ((`(,session-file . ,source) (scholia-core--chain-record chain))
+               (record (and source (scholia-db-record session-file source))))
+    (list :session (or (scholia-chain-owner chain) (scholia-session-name))
+          :file source
+          :root (scholia-db--carry-forward
+                 (scholia-core--chain-annotation chain)
+                 (scholia-db-record-annotations record)))))
 
 (defun scholia-delete-annotation ()
   "Delete the selected annotation at point and the note drawn for it.

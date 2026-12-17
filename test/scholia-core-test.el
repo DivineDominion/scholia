@@ -1270,6 +1270,33 @@ unplaced and survives the next save."
                                 (mapcar #'scholia-db-annotation-id stored)))
                        4))))))))
 
+(ert-deftest scholia-core-reload-keeps-a-root-deleted-but-unsaved-out ()
+  "A root deleted in the buffer stays deleted through a reload.
+The store keeps it until the next save, which drops it."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "deleted")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (let ((file (buffer-file-name buffer)))
+        (scholia-mode 1)
+        (goto-char 13)
+        (scholia-annotate "doomed")
+        (scholia-save-annotations)
+        (let ((session (scholia-session-file)))
+          (goto-char 13)
+          (scholia-delete-annotation)
+          (should-not (scholia-buffer-chains))
+          (scholia-db-add-root session file 4 4 "agent root")
+          (scholia-reload-annotations file)
+          (should (equal (scholia-core-test--notes) '("agent root")))
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored session file))
+                         '("agent root" "doomed")))
+          (scholia-save-annotations)
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored session file))
+                         '("agent root"))))))))
+
 (ert-deftest scholia-core-chain-at-point-names-the-thread-and-its-turn ()
   (scholia-test-with-session-directory
     (scholia-test-with-temp-file-buffer buffer scholia-core-test--source

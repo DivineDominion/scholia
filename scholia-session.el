@@ -472,12 +472,13 @@ coming back with the next save."
 
 (defun scholia-session--sent-threads (annotations)
   "Return the ids of ANNOTATIONS in a thread whose first note was sent.
-A reply goes with the note it answers, however deep it stands."
+The note is sent as `scholia-db-annotation-sent-p' tells.  A reply goes
+with the note it answers, however deep it stands."
   (let ((ids (mapcar #'scholia-db-annotation-id
                      (seq-filter (lambda (annotation)
                                    (and (not (scholia-db-annotation-reply-p
                                               annotation))
-                                        (scholia-db-annotation-sends annotation)))
+                                        (scholia-db-annotation-sent-p annotation)))
                                  annotations)))
         (grown t))
     (while grown

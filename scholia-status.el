@@ -242,11 +242,12 @@ stands when it cannot be read."
 
 (defun scholia-status--unsent (entries)
   "Return how many threads among ENTRIES were never sent.
-A thread is sent with its first note, so a reply counts for nothing."
+A thread is sent with its first note, as `scholia-db-annotation-sent-p'
+tells, so a reply counts for nothing."
   (seq-count (lambda (entry)
                (let ((annotation (scholia-db-entry-annotation entry)))
                  (not (or (scholia-db-annotation-reply-p annotation)
-                          (scholia-db-annotation-sends annotation)))))
+                          (scholia-db-annotation-sent-p annotation)))))
              entries))
 
 (defconst scholia-status--review-states '(queued unconfirmed unanswered)
@@ -357,7 +358,8 @@ Its text takes WIDTH columns, so the fields after it line up."
        (member (list session file (scholia-db-annotation-id annotation))
                scholia-status--marked-hunks))
       "  "
-      (cond (sends (propertize "✓" 'font-lock-face 'scholia-status-sent))
+      (cond ((scholia-db-annotation-sent-p annotation)
+             (propertize "✓" 'font-lock-face 'scholia-status-sent))
             ((> depth 0) " ")
             (t (propertize "●" 'font-lock-face 'scholia-status-unsent)))
       " "

@@ -706,6 +706,25 @@ and its next save mints the old name afresh."
       (should-not (scholia-session-test--stored "work" file))
       (should (member "work" (scholia-session-list))))))
 
+(ert-deftest scholia-session-clear-keeps-a-thread-review-only-queued ()
+  "A root whose review send was queued but never typed is not sent (AD-17)."
+  (scholia-session-test--with-state
+    (let* ((file "/tmp/scholia-clear.txt")
+           (with-send (lambda (annotation &rest fields)
+                        (plist-put annotation :sends
+                                   (list (apply #'scholia-db-make-send
+                                                :kind 'agent :target "t1" fields)))))
+           (queued (funcall with-send (scholia-session-test--annotation "a1" "queued")
+                            :queued "Q"))
+           (typing (funcall with-send (scholia-session-test--annotation "a2" "typing"
+                                                                        12 17)
+                            :queued "Q" :typing "T")))
+      (scholia-session-test--seed "work" file (list queued typing))
+      (should (= 1 (scholia-session-clear "work")))
+      (should (equal (scholia-session-test--texts
+                      (scholia-session-test--stored "work" file))
+                     '("queued"))))))
+
 (ert-deftest scholia-session-clear-redraws-a-buffer-drawing-it ()
   (scholia-session-test--with-state
     (set-default 'scholia-session "live")

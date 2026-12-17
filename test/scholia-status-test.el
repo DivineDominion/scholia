@@ -364,7 +364,8 @@
 (ert-deftest scholia-status-08-send-splits-a-selection-by-binding ()
   "A bound session's never-typed user turns go to review, the rest to herdr.
 An unbound session resends what it sent before, as it always did; a
-bound session without a review function sends its new turns to herdr."
+bound session without a review function sends to herdr as an unbound one
+does."
   (require 'scholia-status)
   (scholia-test-with-session-directory
     (let* ((bound (scholia-session-file "bound"))
@@ -414,7 +415,8 @@ bound session without a review function sends its new turns to herdr."
         (let ((scholia-review-send-function nil))
           (scholia-status-send selected))
         (should-not reviewed)
-        (should (equal sent `(((,fresh ,resent) "new turn, sent loose"))))
+        (should (equal sent `(((,root ,answer ,queued ,fresh ,resent)
+                               "sent root, agent answer, queued turn, new turn, sent loose"))))
         (setq sent nil)
         (should-error (scholia-status-send (seq-take selected 3)) :type 'user-error)
         (should-not reviewed)

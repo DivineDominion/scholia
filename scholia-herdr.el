@@ -161,15 +161,15 @@ the one `scholia-thread-select-send' makes."
       (user-error "No annotations to send")))
 
 (defun scholia-herdr--review-p (session)
-  "Return non-nil when SESSION's sends go to `scholia-review-send-function'."
-  (and scholia-review-send-function
-       (scholia-db-session-review-agent (scholia-session-file session))))
+  "Return non-nil when SESSION's sends go to `scholia-review-send-function'.
+This is `scholia-thread-review-p' for the session's file."
+  (scholia-thread-review-p (scholia-session-file session)))
 
 (defun scholia-herdr--candidates (session roots payload)
   "Return what a send of ROOTS among PAYLOAD from SESSION starts from.
-A session bound to an agent takes every reply under ROOTS as well, its
-turns going out one by one; an unbound one takes ROOTS alone."
-  (if (scholia-db-session-review-agent (scholia-session-file session))
+A session whose sends go to review takes every reply under ROOTS as
+well, its turns going out one by one; any other takes ROOTS alone."
+  (if (scholia-herdr--review-p session)
       (scholia-herdr--threads roots payload)
     roots))
 

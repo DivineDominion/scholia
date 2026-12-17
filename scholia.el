@@ -39,6 +39,12 @@
 ;;;###autoload
 (autoload 'scholia-reply-to "scholia-core" nil t)
 ;;;###autoload
+(autoload 'scholia-view-step "scholia-view" nil t)
+;;;###autoload
+(autoload 'scholia-view-step-back "scholia-view" nil t)
+;;;###autoload
+(autoload 'scholia-view-reply "scholia-view" nil t)
+;;;###autoload
 (autoload 'scholia-toggle-annotation-authors "scholia-core" nil t)
 ;;;###autoload
 (autoload 'scholia-toggle-display "scholia-core" nil t)
@@ -96,7 +102,9 @@
     (keymap-set map "C-c C-a" #'scholia-annotate)
     (keymap-set map "C-c C-c" #'scholia-edit-annotation)
     (keymap-set map "C-c C-d" #'scholia-delete-annotation)
-    (keymap-set map "C-c C-r" #'scholia-reply-to)
+    (keymap-set map "C-c C-r" #'scholia-view-reply)
+    (keymap-set map "C-c C-o" #'scholia-view-step)
+    (keymap-set map "C-c C-b" #'scholia-view-step-back)
     (keymap-set map "C-c C-e" #'scholia-export)
     (keymap-set map "C-c C-f" #'scholia-search)
     (keymap-set map "C-c C-n" #'scholia-goto-next-annotation)

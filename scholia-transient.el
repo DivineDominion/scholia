@@ -76,7 +76,7 @@ to, so the two menus can be read as one."
   [["Annotate"
     ("a" "annotate" scholia-annotate)
     ("e" "edit" scholia-edit-annotation)
-    ("r" "reply" scholia-reply-to)
+    ("r" "reply" scholia-view-reply)
     ("x" "delete" scholia-delete-annotation)
     ("]" "next" scholia-goto-next-annotation :transient t)
     ("[" "previous" scholia-goto-previous-annotation :transient t)
@@ -107,6 +107,8 @@ to, so the two menus can be read as one."
     ("G" global-scholia-mode
      :description (lambda () (scholia-transient--on-off
                               "everywhere" (bound-and-true-p global-scholia-mode))))
+    ("o" "step out to the thread" scholia-view-step)
+    ("b" "step back to the glimpse" scholia-view-step-back)
     ("i" "dashboard" scholia-status)]])
 
 (provide 'scholia-transient)

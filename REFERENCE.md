@@ -29,6 +29,7 @@ model behind them and worked examples, read [GUIDE.md](GUIDE.md).
 | `scholia-forge-mode` | `scholia-forge` | `scholia-forge-mode-map` |
 | `scholia-forge-review-mode` | `scholia-forge` | `scholia-forge-review-mode-map` |
 | `scholia-forge-thread-mode` | `scholia-forge` | inherits `special-mode-map` |
+| `scholia-view-reading-mode` | `scholia-view` | `scholia-view-reading-mode-map`, inheriting `special-mode-map` |
 
 `scholia-mode` is a buffer-local minor mode. Its lighter is `Sch:NAME`, where `NAME` is the
 buffer's write target, followed by `·hidden` while `scholia-display` is nil. Turning it on draws
@@ -45,7 +46,9 @@ cannot be read is reported and leaves the file open.
 | `C-c C-a` | `scholia-annotate` |
 | `C-c C-c` | `scholia-edit-annotation` |
 | `C-c C-d` | `scholia-delete-annotation` |
-| `C-c C-r` | `scholia-reply-to` |
+| `C-c C-r` | `scholia-view-reply` |
+| `C-c C-o` | `scholia-view-step` |
+| `C-c C-b` | `scholia-view-step-back` |
 | `C-c C-e` | `scholia-export` |
 | `C-c C-f` | `scholia-search` |
 | `C-c C-n` | `scholia-goto-next-annotation` |
@@ -85,6 +88,45 @@ annotation has replies.
 `C-c C-r`. Read a reply in the minibuffer and store it under the annotation at point, in the
 session that owns the annotation. Once the annotation has replies, ask what the reply answers: the
 annotation or one of its replies.
+
+## Thread views
+
+A thread is drawn as its glimpse, can be drawn whole in place, and opens in a reading view. Module
+`scholia-view`; the commands are autoloaded from `scholia`.
+
+### scholia-view-step
+
+`C-c C-o`. Step the thread at point one view out: from the glimpse to the thread in place, every turn
+drawn whole, while that fits the window body, and from there, or from a glimpse that does not fit,
+to the reading view. The reading view is a buffer named `*scholia thread ID*` shown with
+`display-buffer`. It opens with the file and line, the anchor's stored text, and one section per
+turn headed by its id, author and review status, its text rendered by lectio where it is installed.
+Signals a `user-error` in a buffer that draws its threads itself, such as a pull request's diff.
+
+### scholia-view-step-back
+
+`C-c C-b`. Step the thread at point one view in: close its reading view, killing its buffer, or draw
+the thread in place as its glimpse again. In the reading view it closes the view.
+
+### scholia-view-reply
+
+`C-c C-r`. Reply to the thread at point, or to the thread the reading view shows. It calls
+`scholia-thread-reply-function` with the session, the file and the thread's root; with that nil it
+reads the reply as `scholia-reply-to` does, and a reading view is built again to show it.
+
+`scholia-view-reading-mode-map`:
+
+| Key | Command |
+| --- | --- |
+| `r`, `C-c C-r` | `scholia-view-reply` |
+| `q`, `C-c C-b` | `scholia-view-step-back` |
+| `g` | build the view again from the buffer it was opened from |
+
+### scholia-view-hide-thread, scholia-view-show-thread
+
+Functions taking a file and a thread's root id. Hiding leaves the thread's pane undrawn in every
+buffer visiting the file, as a composer standing for the thread does; showing reloads the file's
+threads from the store and draws the pane again.
 
 ### scholia-toggle-annotation-authors
 
@@ -143,7 +185,8 @@ only, `kill-ring` to copy it, `buffer` to show it, or a file name to write it. `
 ## Menu
 
 `scholia-dispatch` (`C-c C-s`), module `scholia-transient`, autoloaded from `scholia`, offers the
-commands above in four groups: Annotate, Session, Send and View. An action the dashboard offers too
+commands above in four groups: Annotate, Session, Send and View. Its `r` replies through
+`scholia-view-reply`, and the View group steps out with `o` and back with `b`. An action the dashboard offers too
 is on the dashboard's key. The Send group's herdr entries show only where `scholia-herdr` can be
 loaded.
 
@@ -383,6 +426,7 @@ they belong to, and returns a string.
 | `scholia-render-color-function` | buffer-local variable | called with the owner, chain id and reply; returns a note's colour, or nil for the session's |
 | `scholia-render-thread-views` | buffer-local variable | non-nil draws threads as glimpses with status glyphs; nil draws every turn whole, as forge's diff buffers do |
 | `scholia-thread-status-function` | variable | called with the session and a turn; returns its review status, or nil for none |
+| `scholia-thread-reply-function` | variable | called with the session, file and thread root by `scholia-view-reply`; opens the thread's composer, or nil to read the reply in the minibuffer |
 
 The source operations are `retrieve`, `open` and `describe`. The built-in access kinds are `file`,
 `git` and `buffer`.

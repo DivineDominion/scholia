@@ -233,29 +233,6 @@ so a session written on one system still matches on another."
 
 ;;;; The identity a chain keeps
 
-(defconst scholia-core--gregorian-offset #x01b21dd213814000
-  "Hundreds of nanoseconds between 1582-10-15 and the Unix epoch.
-RFC 9562 counts a version 1 timestamp from the Gregorian reform, which
-`time-convert' does not know about.")
-
-(defun scholia-core--make-id ()
-  "Return an id no other annotation of any session carries.
-A version 1 UUID as RFC 9562 defines it: a timestamp of hundreds of
-nanoseconds, a random clock sequence and a random node with the
-multicast bit set, which the RFC reserves for nodes that are not a
-hardware address.  Ids are minted as annotations are stored, so a first
-save mints a whole session's worth of them under one reading of the
-clock and the random part alone has to keep them apart."
-  (let ((now (+ (car (time-convert nil 10000000))
-                scholia-core--gregorian-offset))
-        (node (logior (ash 1 40) (random (ash 1 40)))))
-    (format "%08x-%04x-%04x-%04x-%012x"
-            (logand #xffffffff now)
-            (logand #xffff (ash now -32))
-            (logior #x1000 (logand #x0fff (ash now -48)))
-            (logior #x8000 (random #x4000))
-            node)))
-
 (defun scholia-core--chain-id (chain)
   "Return the stored id of CHAIN, giving it one when it has none yet.
 The id hangs off the symbol the overlays of a chain share, which
@@ -263,7 +240,7 @@ re-chaining after an edit passes on, so a chain answers with the same id
 however often it is stored and whatever the edits in between."
   (let ((chain-id (overlay-get (car chain) 'scholia--chain-id)))
     (or (get chain-id 'scholia-core--id)
-        (put chain-id 'scholia-core--id (scholia-core--make-id)))))
+        (put chain-id 'scholia-core--id (scholia-db-make-id)))))
 
 
 ;;;; Chains and stored annotations
@@ -985,7 +962,7 @@ the reply answers the annotation."
              (parent (or parent (scholia-core--read-in-thread chain "Reply to: ")))
              (note (or text (read-string "Reply: ")))
              (reply (scholia-db-make-annotation
-                     (scholia-core--make-id) note
+                     (scholia-db-make-id) note
                      nil nil nil nil nil parent))
              (reply (if scholia-record-authors
                         (scholia-db--with-fields reply :author (scholia-core--author))

@@ -814,5 +814,300 @@ for that session forever, and that one is listed."
                         (scholia-db-test--with-id "id-far" stored))
                        '(40 . 44)))))))
 
+
+;;;; Review threads
+
+(defun scholia-db-test--queued-send (send-id &rest fields)
+  "Return the review send SEND-ID, queued for claude, carrying FIELDS."
+  (apply #'scholia-db-make-send
+         :send-id send-id :kind 'agent :target "claude" :agent "claude"
+         :queued "2026-12-17T10:00:00+0100" fields))
+
+(defun scholia-db-test--sends (session file id)
+  "Return the sends the annotation ID of FILE in SESSION holds."
+  (scholia-db-annotation-sends
+   (scholia-db-test--with-id id (scholia-db-test--annotations session file))))
+
+(defmacro scholia-db-test--with-file (var &rest body)
+  "Evaluate BODY with VAR bound to a file holding the fixture source.
+No buffer visits it, so what reads it reads it from disk."
+  (declare (indent 1) (debug (symbolp body)))
+  `(let ((,var (scholia-test--write-temp-file scholia-db-test--source)))
+     (unwind-protect
+         (progn ,@body)
+       (when (file-exists-p ,var)
+         (delete-file ,var)))))
+
+(ert-deftest scholia-db-session-values-sit-beside-the-header ()
+  (scholia-test-with-session-directory
+    (let ((session (scholia-db-test--session-file "values")))
+      (should-not (scholia-db-session-value session "anything"))
+      (should-not (file-exists-p session))
+      (scholia-db-create-session session)
+      (scholia-db-store-record
+       session (scholia-db-make-record "/nowhere/a.txt" nil "sum"))
+      (should-not (scholia-db-session-review-agent session))
+      (scholia-db-set-session-value session scholia-db-review-agent-key "claude")
+      (scholia-db-set-session-value session "other" '(1 2))
+      (should (equal (scholia-db-session-review-agent session) "claude"))
+      (should (equal (scholia-db-session-value session "other") '(1 2)))
+      (should (equal (scholia-db-session-name session) "values"))
+      (should (equal (scholia-db-files session) '("/nowhere/a.txt")))
+      (scholia-db-set-session-value session "other" nil)
+      (should-not (scholia-db-session-value session "other"))
+      (should (equal (scholia-db-session-review-agent session) "claude")))))
+
+(ert-deftest scholia-db-session-values-travel-through-export-and-import ()
+  (scholia-test-with-session-directory
+    (let ((source (scholia-db-test--session-file "bound"))
+          (fresh (scholia-db-test--session-file "fresh"))
+          (taken (scholia-db-test--session-file "taken"))
+          (export (expand-file-name "export.eld" scholia-session-directory)))
+      (scholia-db-set-session-value source scholia-db-review-agent-key "claude")
+      (scholia-db-set-session-value taken scholia-db-review-agent-key "codex")
+      (scholia-store-write-interchange export (scholia-db-interchange source))
+      (let ((incoming (scholia-db-interchange export)))
+        (scholia-db-import fresh incoming)
+        (scholia-db-import taken incoming))
+      (should (equal (scholia-db-session-review-agent fresh) "claude"))
+      (should (equal (scholia-db-session-review-agent taken) "codex")))))
+
+(ert-deftest scholia-db-agent-fields-mark-who-wrote-a-turn ()
+  (let* ((turn (scholia-db-make-annotation "id-turn" "answer" nil nil nil
+                                           nil nil "id-root"))
+         (agent (scholia-db-annotation-set-agent turn "claude" "s1" "p1"))
+         (replied (scholia-db-annotation-set-agent turn "claude" "s1"))
+         (root (scholia-db-annotation-set-review-agent
+                (scholia-db-make-annotation "id-root" "note" 1 5 "text")
+                "other")))
+    (should (eq (scholia-db-annotation-author-kind turn) 'user))
+    (should-not (scholia-db-annotation-agent turn))
+    (should-not (scholia-db-annotation-session-id turn))
+    (should (eq (scholia-db-annotation-author-kind agent) 'agent))
+    (should (memq (scholia-db-annotation-author-kind agent)
+                  scholia-db-author-kinds))
+    (should (equal (scholia-db-annotation-agent agent) "claude"))
+    (should (equal (scholia-db-annotation-author agent) "claude"))
+    (should (equal (scholia-db-annotation-session-id agent) "s1"))
+    (should (equal (scholia-db-annotation-prompt-id agent) "p1"))
+    (should-not (scholia-db-annotation-prompt-id replied))
+    (should (equal (scholia-db-annotation-review-agent root) "other"))
+    (should-not (scholia-db-annotation-review-agent agent))
+    (should (equal (scholia-db-annotation-author
+                    (scholia-db-annotation-set-agent
+                     (scholia-db--with-fields turn :author "Claude Code")
+                     "claude" "s1"))
+                   "Claude Code"))))
+
+(ert-deftest scholia-db-agent-fields-survive-save-export-and-import ()
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-db-test--source
+      (let* ((file (buffer-file-name buffer))
+             (session (scholia-db-test--session-file "agent"))
+             (target (scholia-db-test--session-file "imported"))
+             (bounds (scholia-db-test--bounds "gamma"))
+             (rebuilt (scholia-db-test--annotation "id-root" "look" bounds))
+             (root (scholia-db-annotation-set-review-agent
+                    (scholia-db-annotation-set-agent rebuilt "claude" "s1" "p1")
+                    "other"))
+             (reply (scholia-db-annotation-set-agent
+                     (scholia-db-test--reply "id-reply" "answer" "id-root")
+                     "claude" "s1" "p2"))
+             (check (lambda (annotations)
+                      (let ((root (scholia-db-test--with-id "id-root" annotations))
+                            (reply (scholia-db-test--with-id "id-reply"
+                                                             annotations)))
+                        (should (eq (scholia-db-annotation-author-kind root) 'agent))
+                        (should (equal (scholia-db-annotation-agent root) "claude"))
+                        (should (equal (scholia-db-annotation-session-id root) "s1"))
+                        (should (equal (scholia-db-annotation-prompt-id root) "p1"))
+                        (should (equal (scholia-db-annotation-review-agent root)
+                                       "other"))
+                        (should (equal (scholia-db-annotation-prompt-id reply)
+                                       "p2"))))))
+        (scholia-db-save session file (list root reply) "checksum-one")
+        (scholia-db-save session file (list rebuilt) "checksum-two")
+        (funcall check (scholia-db-test--annotations session file))
+        (scholia-db-import target (scholia-db-interchange session))
+        (funcall check (scholia-db-test--annotations target file))
+        (scholia-db-store-record
+         target (scholia-db-make-record file (list rebuilt) "checksum-three"))
+        (scholia-db-import target (scholia-db-interchange session))
+        (funcall check (scholia-db-test--annotations target file))))))
+
+(ert-deftest scholia-db-make-id-mints-distinct-version-1-uuids ()
+  (let ((ids (cl-loop repeat 2000 collect (scholia-db-make-id))))
+    (should (= (length (delete-dups (copy-sequence ids))) 2000))
+    (dolist (id ids)
+      (should (string-match-p
+               (concat "\\`[0-9a-f]\\{8\\}-[0-9a-f]\\{4\\}-1[0-9a-f]\\{3\\}"
+                       "-[89ab][0-9a-f]\\{3\\}-[0-9a-f]\\{12\\}\\'")
+               id)))))
+
+(ert-deftest scholia-db-add-root-covers-whole-lines-of-the-file ()
+  (scholia-test-with-session-directory
+    (scholia-db-test--with-file file
+      (let* ((session (scholia-db-test--session-file "roots"))
+             (root (scholia-db-add-root session file 2 3 "look here"
+                                        :author "claude" :review-agent "other"))
+             (single (scholia-db-add-root session file 4 4 "and here")))
+        (should (scholia-db-annotation-id root))
+        (should-not (equal (scholia-db-annotation-id root)
+                           (scholia-db-annotation-id single)))
+        (should (equal (scholia-db-annotation-interval root) '(11 . 31)))
+        (should (equal (scholia-db-annotation-annotated-text root)
+                       "beta two\ngamma three"))
+        (should (equal (scholia-db-annotation-text root) "look here"))
+        (should (equal (scholia-db-annotation-line root) 2))
+        (should (equal (scholia-db-annotation-line-text root) "beta two"))
+        (should (equal (scholia-db-annotation-column root) 0))
+        (should-not (scholia-db-annotation-reply-p root))
+        (should (equal (scholia-db-annotation-author root) "claude"))
+        (should (equal (scholia-db-annotation-review-agent root) "other"))
+        (should (equal (scholia-db-annotation-annotated-text single) "delta four"))
+        (should (equal (scholia-db-test--annotations session file)
+                       (list root single)))
+        (should-error (scholia-db-add-root session file 3 9 "past the end")
+                      :type 'args-out-of-range)
+        (should-error (scholia-db-add-root session file 3 2 "backwards")
+                      :type 'args-out-of-range)
+        (should (= (length (scholia-db-test--annotations session file)) 2))))))
+
+(ert-deftest scholia-db-add-reply-with-send-stores-the-turn-and-its-send ()
+  (scholia-test-with-session-directory
+    (scholia-db-test--with-file file
+      (let* ((session (scholia-db-test--session-file "replies"))
+             (root (scholia-db-add-root session file 1 1 "root"))
+             (reply (scholia-db-test--reply "id-reply" "a reply"
+                                            (scholia-db-annotation-id root)))
+             (send (scholia-db-test--queued-send "send-1"))
+             (stored (scholia-db-add-reply-with-send session file reply send)))
+        (should (equal (scholia-db-annotation-sends stored) (list send)))
+        (should (equal (scholia-db-test--with-id
+                        "id-reply" (scholia-db-test--annotations session file))
+                       stored))))))
+
+(ert-deftest scholia-db-add-agent-turn-stores-one-turn-per-prompt ()
+  (scholia-test-with-session-directory
+    (let* ((session (scholia-db-test--session-file "ingest"))
+           (file "/nowhere/a.txt")
+           (other "/nowhere/b.txt")
+           (turn (lambda (id prompt)
+                   (scholia-db-annotation-set-agent
+                    (scholia-db-test--reply id "answer" "id-root")
+                    "claude" "s1" prompt)))
+           (first (funcall turn "id-a1" "p1")))
+      (should (equal (scholia-db-add-agent-turn session file first) first))
+      (should (equal (scholia-db-add-agent-turn
+                      session other (funcall turn "id-a2" "p1"))
+                     first))
+      (should (equal (scholia-db-annotation-id
+                      (scholia-db-add-agent-turn
+                       session file (funcall turn "id-a3" "p2")))
+                     "id-a3"))
+      (should (equal (scholia-db-test--ids
+                      (scholia-db-test--annotations session file))
+                     '("id-a1" "id-a3")))
+      (should-not (scholia-db-record session other)))))
+
+(ert-deftest scholia-db-update-send-merges-monotonically-wherever-filed ()
+  (scholia-test-with-session-directory
+    (let* ((session (scholia-db-test--session-file "updates"))
+           (file "/nowhere/b.txt")
+           (root (scholia-db-annotation-add-send
+                  (scholia-db-make-annotation "id-root" "note" 1 5 "text")
+                  (scholia-db-test--queued-send "send-1"))))
+      (scholia-db-store-record
+       session (scholia-db-make-record "/nowhere/a.txt" nil "sum-a"))
+      (scholia-db-store-record
+       session (scholia-db-make-record file (list root) "sum-b"))
+      (scholia-db-update-send session "id-root" "send-1"
+                              :typing "T1" :session-id "s1" :transcript "/t.jsonl")
+      (scholia-db-update-send session "id-root" "send-1" :typed "T2")
+      (let ((send (scholia-db-update-send session "id-root" "send-1"
+                                          :typing "T9" :typed nil
+                                          :delivered "T3")))
+        (should (equal (scholia-db-send-typing send) "T1"))
+        (should (equal (scholia-db-send-typed send) "T2"))
+        (should (equal (scholia-db-send-delivered send) "T3"))
+        (should (equal (scholia-db-send-session-id send) "s1"))
+        (should (equal (scholia-db-send-transcript send) "/t.jsonl"))
+        (should (equal (scholia-db-send-queued send) "2026-12-17T10:00:00+0100"))
+        (should (equal (scholia-db-test--sends session file "id-root")
+                       (list send))))
+      (should-not (scholia-db-update-send session "id-root" "no-such" :typed "x"))
+      (should-not (scholia-db-update-send session "no-such" "send-1" :typed "x"))
+      (should (= (length (scholia-db-test--sends session file "id-root")) 1)))))
+
+(ert-deftest scholia-db-a-save-keeps-the-typed-state-of-a-stale-queued-send ()
+  "AC-18: a buffer's stale queued send merges into the typed one by id."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-db-test--source
+      (let* ((file (buffer-file-name buffer))
+             (session (scholia-db-test--session-file "stale"))
+             (stale (scholia-db-annotation-add-send
+                     (scholia-db-test--annotation
+                      "id-root" "note" (scholia-db-test--bounds "beta"))
+                     (scholia-db-test--queued-send "send-1")))
+             (typed-p (lambda ()
+                        (let ((sends (scholia-db-test--sends
+                                      session file "id-root")))
+                          (should (= (length sends) 1))
+                          (should (equal (scholia-db-send-id (car sends))
+                                         "send-1"))
+                          (should (equal (scholia-db-send-typed (car sends))
+                                         "T2"))))))
+        (scholia-db-save session file (list stale) "checksum-one")
+        (scholia-db-update-send session "id-root" "send-1"
+                                :typing "T1" :typed "T2")
+        (scholia-db-save session file (list stale) "checksum-two")
+        (funcall typed-p)
+        (scholia-db-save session file nil "checksum-three" (list stale))
+        (funcall typed-p)))))
+
+(ert-deftest scholia-db-merge-sends-keys-on-the-send-id-and-keeps-legacy-sends ()
+  (let ((legacy-a '(:at "A" :kind agent :target "a"))
+        (legacy-b '(:at "B" :kind agent :target "b"))
+        (typed '(:send-id "s1" :queued "Q" :typing "T1" :typed "T2"))
+        (stale '(:send-id "s1" :queued "Q" :label "late"))
+        (other '(:send-id "s2" :queued "Q")))
+    (should (equal (scholia-db--merge-sends (list legacy-a) (list legacy-a legacy-b))
+                   (list legacy-a legacy-b)))
+    (should (equal (scholia-db--merge-sends (list legacy-a typed)
+                                            (list stale legacy-a other))
+                   (list legacy-a
+                         '(:send-id "s1" :queued "Q" :typing "T1" :typed "T2"
+                                    :label "late")
+                         other)))))
+
+(ert-deftest scholia-db-import-merges-sends-by-id-monotonically ()
+  (scholia-test-with-session-directory
+    (let* ((session (scholia-db-test--session-file "host"))
+           (file "/nowhere/a.txt")
+           (annotation (scholia-db-make-annotation "id-root" "note" 1 5 "text"))
+           (queued (scholia-db-test--queued-send "send-1"))
+           (typed (scholia-db--with-fields queued :typing "T1" :typed "T2"))
+           (legacy '(:at "A" :kind terminal :target "t"))
+           (import (lambda (&rest sends)
+                     (scholia-db-import
+                      session
+                      (list :scholia scholia-store-format-version
+                            :records
+                            (list (scholia-db-make-record
+                                   file
+                                   (list (scholia-db--with-fields
+                                          annotation :sends sends))
+                                   "guest-sum")))))))
+      (scholia-db-store-record
+       session (scholia-db-make-record
+                file (list (scholia-db-annotation-add-send annotation queued))
+                "host-sum"))
+      (funcall import typed legacy)
+      (should (equal (scholia-db-test--sends session file "id-root")
+                     (list typed legacy)))
+      (funcall import queued legacy)
+      (should (equal (scholia-db-test--sends session file "id-root")
+                     (list typed legacy))))))
+
 (provide 'scholia-db-test)
 ;;; scholia-db-test.el ends here

@@ -90,6 +90,44 @@ Each already carries a send of its own to a target no other one went to."
 
 ;;;; The send record and the appender
 
+(ert-deftest scholia-send-every-new-send-carries-an-id ()
+  (let ((one (scholia-send-test--send "claude"))
+        (two (scholia-send-test--send "claude")))
+    (should (stringp (scholia-db-send-id one)))
+    (should-not (equal (scholia-db-send-id one) (scholia-db-send-id two)))
+    (should (equal (scholia-db-send-id (scholia-db-make-send :send-id "given"))
+                   "given")))
+  (with-temp-buffer
+    (insert scholia-send-test--source)
+    (let* ((recorded nil)
+           (sent (scholia-db-send-batch
+                  (scholia-send-test--annotations)
+                  (list :kind 'agent :target "bare")
+                  #'ignore
+                  (lambda (_sent send) (setq recorded send))))
+           (ids (mapcar (lambda (annotation)
+                          (scholia-db-send-id
+                           (car (last (scholia-db-annotation-sends annotation)))))
+                        sent)))
+      (should (stringp (car ids)))
+      (should (equal (delete-dups (copy-sequence ids)) (list (car ids))))
+      (should (equal (scholia-db-send-id recorded) (car ids))))))
+
+(ert-deftest scholia-send-review-fields-read-through-accessors ()
+  (let ((send (scholia-db-make-send :kind 'agent :queued "Q" :agent "claude"
+                                    :typing "T1" :session-id "s1"
+                                    :transcript "/t.jsonl" :typed "T2"
+                                    :delivered "T3")))
+    (should (scholia-db-send-review-p send))
+    (should (equal (scholia-db-send-queued send) "Q"))
+    (should (equal (scholia-db-send-agent send) "claude"))
+    (should (equal (scholia-db-send-typing send) "T1"))
+    (should (equal (scholia-db-send-session-id send) "s1"))
+    (should (equal (scholia-db-send-transcript send) "/t.jsonl"))
+    (should (equal (scholia-db-send-typed send) "T2"))
+    (should (equal (scholia-db-send-delivered send) "T3"))
+    (should-not (scholia-db-send-review-p (scholia-send-test--send "claude")))))
+
 (ert-deftest scholia-send-appender-returns-a-new-annotation-and-keeps-the-order ()
   (with-temp-buffer
     (insert scholia-send-test--source)

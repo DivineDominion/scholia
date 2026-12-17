@@ -482,5 +482,29 @@ An unbound session, legacy sends and all, shows today's counts only."
                                         (scholia-status-test--line "Sessions"))))))
         (setq-default scholia-session default-session)))))
 
+(ert-deftest scholia-status-11-delete-refuses-a-root-over-a-typed-reply ()
+  "A root whose stored reply was typed to an agent is not deleted (AD-11)."
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let* ((session (scholia-session-file "typed"))
+           (root (scholia-status-test--annotation "root" "the note"))
+           (reply (scholia-status-test--annotation "reply" "first" "root"))
+           (deep (plist-put (scholia-status-test--annotation "deep" "deep" "reply")
+                            :sends (list (scholia-db-make-send
+                                          :kind 'agent :queued "Q" :typing "T"))))
+           (record (scholia-db-make-record "/tmp/typed.el" (list root reply deep) "c")))
+      (scholia-db-create-session session)
+      (scholia-db-store-record session record)
+      (should (string-match-p
+               "new turn"
+               (cadr (should-error
+                      (scholia-status-delete
+                       (list (scholia-db-make-entry "typed" "/tmp/typed.el" record root)))
+                      :type 'user-error))))
+      (should (equal (mapcar #'scholia-db-annotation-id
+                             (scholia-db-record-annotations
+                              (scholia-db-record session "/tmp/typed.el")))
+                     '("root" "reply" "deep"))))))
+
 (provide 'scholia-status-test)
 ;;; scholia-status-test.el ends here

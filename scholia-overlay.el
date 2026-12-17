@@ -22,6 +22,8 @@
 (require 'scholia-vars)
 (require 'scholia-render)
 
+(declare-function scholia-core--refuse-sent "scholia-core" (chain &optional ids))
+
 (defconst scholia-overlay--priority 100
   "Priority given to every annotation overlay.")
 
@@ -145,7 +147,9 @@ record carrying one is reported where it is read."
 ;;;; What a chain carries
 
 (defun scholia-set-chain-text (chain text)
-  "Replace CHAIN's annotation text with TEXT, preserving its identity."
+  "Replace CHAIN's annotation text with TEXT, preserving its identity.
+An annotation typed to an agent refuses the change (AD-11)."
+  (scholia-core--refuse-sent chain)
   (dolist (overlay chain)
     (overlay-put overlay 'scholia-annotation text))
   (scholia-render-chain chain))

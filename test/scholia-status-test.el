@@ -292,6 +292,57 @@
                      (scholia-db-record (scholia-session-file "live")
                                         (buffer-file-name buffer))))))))
 
+(ert-deftest scholia-status-06-delete-refuses-a-typed-turn ()
+  "The dashboard deletes no turn typed to an agent, and one sent otherwise."
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let ((scholia-project-root-function (lambda () nil))
+          (scholia-autosave nil)
+          (session (scholia-session-file "live")))
+      (scholia-db-create-session session)
+      (scholia-test-with-temp-file-buffer buffer "alpha beta\n"
+        (setq-local scholia-session "live")
+        (scholia-mode 1)
+        (goto-char 1)
+        (scholia-annotate "typed")
+        (goto-char 7)
+        (scholia-annotate "legacy")
+        (scholia-save-annotations)
+        (let* ((file (buffer-file-name buffer))
+               (id (lambda (text)
+                     (scholia-db-annotation-id
+                      (seq-find (lambda (annotation)
+                                  (equal (scholia-db-annotation-text annotation)
+                                         text))
+                                (scholia-db-record-annotations
+                                 (scholia-db-record session file))))))
+               (entry (lambda (text)
+                        (seq-find (lambda (entry)
+                                    (equal (scholia-db-annotation-text
+                                            (scholia-db-entry-annotation entry))
+                                           text))
+                                  (scholia-search-annotations))))
+               (texts (lambda ()
+                        (sort (mapcar #'scholia-db-annotation-text
+                                      (scholia-db-record-annotations
+                                       (scholia-db-record session file)))
+                              #'string<))))
+          (scholia-db-add-send-batch
+           session (list (funcall id "typed"))
+           (scholia-db-make-send :kind 'agent :queued "Q" :typing "T"))
+          (scholia-db-add-send-batch
+           session (list (funcall id "legacy"))
+           (scholia-db-make-send :kind 'agent :target "t1"))
+          (should (string-match-p
+                   "new turn"
+                   (cadr (should-error
+                          (scholia-status-delete (list (funcall entry "typed")
+                                                       (funcall entry "legacy")))
+                          :type 'user-error))))
+          (should (equal (funcall texts) '("legacy" "typed")))
+          (scholia-status-delete (list (funcall entry "legacy")))
+          (should (equal (funcall texts) '("typed"))))))))
+
 (ert-deftest scholia-status-07-menus-share-their-keys ()
   (require 'scholia-status)
   (require 'scholia-transient)

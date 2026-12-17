@@ -642,15 +642,19 @@ On a session row the session is marked for a combined export instead."
 Buffers drawing one of them store what they hold first and are drawn
 again after, so a deleted annotation does not come back with their next
 save.  Interactively, the marked annotations, those in the region or the
-one at point are deleted once confirmed."
+one at point are deleted once confirmed.  A turn typed to an agent
+among them refuses the deletion (AD-11)."
   (interactive
    (let ((entries (or (scholia-status--selected-entries)
                       (user-error "No annotation at point"))))
+     (scholia-thread-refuse-read-only
+      (mapcar #'scholia-db-entry-annotation entries))
      (unless (yes-or-no-p (format "Delete %s? "
                                   (scholia-status--count (length entries)
                                                          "annotation")))
        (user-error "Nothing deleted"))
      (list entries)))
+  (scholia-thread-refuse-read-only (mapcar #'scholia-db-entry-annotation entries))
   (dolist (entry entries)
     (let* ((record (scholia-db-entry-record entry))
            (file (or (scholia-db-entry-file entry)

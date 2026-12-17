@@ -110,7 +110,7 @@ streams in the report."
 			  :registered-is-mode-map t
 			  :bindings (("C-c C-a" . scholia-annotate)
 				     ("C-c C-d" . scholia-delete-annotation)
-				     ("C-c C-r" . scholia-reply-to)
+				     ("C-c C-r" . scholia-view-reply)
 				     ("C-c C-e" . scholia-export)
 				     ("C-c C-f" . scholia-search)
 				     ("C-c C-n" . scholia-goto-next-annotation)

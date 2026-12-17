@@ -146,7 +146,7 @@ keeps its place in the thread; deleting one takes the replies under it with it.
 
 ## Replies and threads
 
-`scholia-reply-to` (`C-c C-r`) reads a reply in the minibuffer and stores it under the annotation at
+`scholia-reply-to`, on `C-c C-r` through `scholia-view-reply`, reads a reply in the minibuffer and stores it under the annotation at
 point. Once the annotation has replies, it asks what the new reply answers: the annotation itself,
 offered first, or any reply, indented by its depth. The reply lands after the last answer to its
 parent, so the thread reads in order.
@@ -160,6 +160,18 @@ A thread is drawn as its glimpse: the annotation and the last reply, each cut to
 into `… N earlier replies`. A cut never falls inside a code fence; one still open at the last line is
 cut before it opens. Where `scholia-thread-status-function` gives a turn a review status, the turn
 opens with its glyph from `scholia-thread-status-glyphs`.
+
+`scholia-view-step` (`C-c C-o`) steps the thread at point out of its glimpse. A thread that fits the
+window is drawn whole in place first; the next step, or the first for a thread too tall, opens its
+reading view: a buffer of its own beside the code, headed by the file, the line and the text the
+annotation covers, with one section per turn under its id, author and status. Turns render through
+lectio where it is installed, and as plain text otherwise. `scholia-view-step-back` (`C-c C-b`), or
+`q` in the reading view, steps back in: it closes the reading view, killing its buffer, and then
+draws the thread as its glimpse again.
+
+`C-c C-r` replies from the glimpse and the thread in place, and `r` from the reading view. It opens
+the composer `scholia-thread-reply-function` names; without one it reads the reply in the minibuffer
+as `scholia-reply-to` does.
 
 A reply always goes to the session that owns the annotation, whatever the write target is. Exports,
 the dashboard and search show threads with the same nesting.

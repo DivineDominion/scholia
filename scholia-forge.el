@@ -729,6 +729,7 @@ again after every refresh from the state that survives."
   :doc "Keymap of `scholia-forge-mode'."
   "<remap> <scholia-annotate>" #'scholia-forge-comment
   "<remap> <scholia-reply-to>" #'scholia-forge-reply
+  "<remap> <scholia-view-reply>" #'scholia-forge-reply
   "<remap> <scholia-edit-annotation>" #'scholia-forge-edit
   "<remap> <scholia-delete-annotation>" #'scholia-forge-delete
   "C-c C-a" #'scholia-forge-comment

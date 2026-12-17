@@ -19,6 +19,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'seq)
 (require 'cera)
 (require 'scholia-vars)
@@ -39,6 +40,12 @@ On, a thread is drawn as its glimpse, the root and the last turn cut to
 line, and each turn is marked with the glyph of its review status.  A
 buffer drawing threads of its own, as forge's diff buffers do, turns it
 off and is drawn every turn whole and unmarked.")
+
+(defvar-local scholia-render--expanded nil
+  "Chain ids drawn as the thread in place, every turn whole.")
+
+(defvar-local scholia-render--hidden nil
+  "Chain ids whose notes are not drawn while a composer stands for them.")
 
 
 ;;;; Finding a note
@@ -80,13 +87,14 @@ set, so a buffer drawing no status reads nothing from the store."
           text))
     (lambda (_turn text) text)))
 
-(defun scholia-render--glimpse (text replies)
-  "Return what a thread's glimpse shows, or nil while it is drawn whole.
+(defun scholia-render--glimpse (chain-id text replies)
+  "Return what the glimpse of CHAIN-ID shows, or nil while it is drawn whole.
 TEXT is the root's note and REPLIES the replies under it as conses of
 their index, depth and annotation.  The value is a plist: `:text' the
 root's note clipped, `:replies' the replies shown, the last one clipped,
 and `:folded' the number folded away."
-  (when scholia-render-thread-views
+  (when (and scholia-render-thread-views
+             (not (scholia-render-expanded-p chain-id)))
     (let ((glimpse (scholia-thread-elide
                     (cons (list :text text) (mapcar #'cddr replies))
                     scholia-thread-glimpse-lines)))
@@ -96,13 +104,14 @@ and `:folded' the number folded away."
                          (list (cons index (cons depth last)))))
             :folded (plist-get glimpse :folded)))))
 
-(defun scholia-render--panes (chain)
+(defun scholia-render--panes (chain &optional whole)
   "Return the panes showing CHAIN's note and each reply under it.
 A reply is set in by `scholia-render-reply-indent' columns per level,
 and each of them is followed by a pane naming its author while
 `scholia-annotation-authors' is on.  While the thread is drawn as its
 glimpse, the replies between the note and the last one are folded into
-one line under the note, and each turn is marked with its status glyph."
+one line under the note; WHOLE draws every turn whatever the view.  Each
+turn is marked with its status glyph."
   (let* ((head (car chain))
          (chain-id (overlay-get head 'scholia--chain-id))
          (owner (overlay-get head 'scholia--owner))
@@ -110,8 +119,9 @@ one line under the note, and each turn is marked with its status glyph."
          (replies (seq-map-indexed (lambda (entry index) (cons index entry))
                                    (alist-get chain-id scholia--replies)))
          (mark (scholia-render--marker chain))
-         (glimpse (scholia-render--glimpse (overlay-get head 'scholia-annotation)
-                                           replies))
+         (glimpse (and (not whole)
+                       (scholia-render--glimpse
+                        chain-id (overlay-get head 'scholia-annotation) replies)))
          (folded (or (plist-get glimpse :folded) 0)))
     (delq nil
           (append
@@ -161,13 +171,42 @@ Return the shown note, or nil for an empty CHAIN or while
   (when chain
     (let ((chain-id (overlay-get (car chain) 'scholia--chain-id)))
       (scholia-render-forget chain-id)
-      (when scholia-display
+      (when (and scholia-display (not (memq chain-id scholia-render--hidden)))
         (let ((shown (cera-pane-show (scholia-render--panes chain)
                                      (overlay-end (car (last chain)))
                                      (and (eq scholia-note-placement 'beside)
                                           scholia-annotation-column))))
           (push (cons chain-id shown) scholia-render--shown)
           shown)))))
+
+(defun scholia-render-whole-lines (chain)
+  "Return how many lines CHAIN's thread takes drawn whole, as in place.
+Each pane counts the lines its text holds, wrapping aside."
+  (seq-reduce (lambda (count pane)
+                (+ count 1 (seq-count (lambda (char) (eq char ?\n))
+                                      (cera-pane-text pane))))
+              (scholia-render--panes chain t)
+              0))
+
+(defun scholia-render-expanded-p (chain-id)
+  "Return non-nil when CHAIN-ID is drawn as the thread in place."
+  (and (memq chain-id scholia-render--expanded) t))
+
+(defun scholia-render-set-expanded (chain-id expanded)
+  "Draw CHAIN-ID as the thread in place when EXPANDED, else as its glimpse.
+The note is drawn again by the caller."
+  (setq scholia-render--expanded
+        (if expanded
+            (cl-adjoin chain-id scholia-render--expanded)
+          (delq chain-id scholia-render--expanded))))
+
+(defun scholia-render-set-hidden (chain-id hidden)
+  "Leave CHAIN-ID's note undrawn while HIDDEN, removing the one shown.
+Drawing it again once HIDDEN is nil is the caller's."
+  (if hidden
+      (progn (setq scholia-render--hidden (cl-adjoin chain-id scholia-render--hidden))
+             (scholia-render-forget chain-id))
+    (setq scholia-render--hidden (delq chain-id scholia-render--hidden))))
 
 (defun scholia-render-note (chain)
   "Return the string drawn for CHAIN's note, or nil when nothing is."

@@ -84,7 +84,9 @@ another one; new annotations go there until you switch back with `M-x scholia-se
 | `C-c C-a` | `scholia-annotate` | annotate the region or the symbol at point |
 | `C-c C-c` | `scholia-edit-annotation` | change the note at point |
 | `C-c C-d` | `scholia-delete-annotation` | delete the annotation at point |
-| `C-c C-r` | `scholia-reply-to` | reply to the annotation at point |
+| `C-c C-r` | `scholia-view-reply` | reply to the thread at point |
+| `C-c C-o` | `scholia-view-step` | step the thread out: drawn whole, then in a reading view |
+| `C-c C-b` | `scholia-view-step-back` | step the thread back in |
 | `C-c C-e` | `scholia-export` | export the buffer's annotations |
 | `C-c C-f` | `scholia-search` | find an annotation in any session and visit it |
 | `C-c C-n` | `scholia-goto-next-annotation` | move to the next annotation |

@@ -265,7 +265,9 @@ gives it, and a thread as unanswered when its last turn is delivered,
 the agent working or not, with no agent turn after it (FR-18).  Only
 sessions bound to an agent are asked, so an unbound one, its legacy
 sends included, counts for nothing, and so does every session while the
-function is nil (AD-17)."
+function is nil.  Of a bound session only a turn holding a send review
+made is asked, so one whose sends are all legacy counts for nothing as
+well (AD-17)."
   (let ((counts (mapcar (lambda (state) (cons state 0)) scholia-status--review-states)))
     (when scholia-thread-status-function
       (pcase-dolist (`((,session . ,_file) . ,group)
@@ -277,8 +279,10 @@ function is nil (AD-17)."
           (dolist (thread (scholia-thread-threads
                            (mapcar #'scholia-db-entry-annotation group)))
             (let ((statuses (mapcar (lambda (turn)
-                                      (funcall scholia-thread-status-function
-                                               session turn))
+                                      (and (seq-some #'scholia-db-send-review-p
+                                                     (scholia-db-annotation-sends turn))
+                                           (funcall scholia-thread-status-function
+                                                    session turn)))
                                     thread)))
               (dolist (status statuses)
                 (when (memq status '(queued unconfirmed))

@@ -265,15 +265,28 @@ reference line and the root's quoted anchor, then gives every turn as
 its reference with its author and the status
 `scholia-thread-status-function' gives it, nil drawing none.  MARKED is
 the id of a turn the form marks (FR-1, AD-2, AC-1)."
-  (let ((root (car thread)))
+  (scholia-export-thread-turns-payload session file thread thread marked))
+
+(defun scholia-export-thread-turns-payload (session file thread turns &optional marked)
+  "Return THREAD of FILE in SESSION in reference form, giving only TURNS.
+It reads as `scholia-export-thread-payload' does, the thread's reference
+line and the root's quoted anchor first, but of THREAD's turns only
+those TURNS holds, by id, follow, none where TURNS is nil.  Each still
+names the id it answers by the turn before it in THREAD, so a turn
+reads the same however few are given.  MARKED is the id of a turn the
+form marks."
+  (let ((root (car thread))
+        (ids (mapcar #'scholia-db-annotation-id turns)))
     (string-join
      (cons (string-join (cons (scholia-export-thread-reference root file)
                               (scholia-export--quoted-anchor root))
                         "\n")
-           (seq-mapn (lambda (turn previous)
-                       (scholia-export--payload-turn session turn previous
-                                                     marked))
-                     thread (cons nil thread)))
+           (delq nil
+                 (seq-mapn (lambda (turn previous)
+                             (and (member (scholia-db-annotation-id turn) ids)
+                                  (scholia-export--payload-turn session turn previous
+                                                                marked)))
+                           thread (cons nil thread))))
      "\n\n")))
 
 (defun scholia-export-turn-payload (file thread turn &optional introduce)

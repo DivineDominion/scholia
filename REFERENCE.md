@@ -168,7 +168,7 @@ contain a directory part.
 | `scholia-session-toggle` | show a hidden session or hide a shown one |
 | `scholia-session-rename` | rename a session and every reference to it; refused when the new name is taken |
 | `scholia-session-delete` | delete a session; refused while a buffer annotates into it, unless given a prefix argument |
-| `scholia-session-clear` | take the threads whose first note was sent out of a session, replies included, keeping the session; with a prefix argument, every annotation |
+| `scholia-session-clear` | take the threads whose first note was sent, as `scholia-db-annotation-sent-p` tells, out of a session, replies included, keeping the session; with a prefix argument, every annotation |
 | `scholia-session-export` | write a session to a file as a printed plist; asks before replacing a file |
 | `scholia-session-import` | read a file written by `scholia-session-export` into a session, merging by annotation id |
 | `scholia-session-assign-project` | tie the current project to a session and store the assignment |
@@ -203,15 +203,16 @@ Module `scholia-status`; `scholia-status` is autoloaded from `scholia`. Requires
 
 `scholia-status` opens `*scholia-status*` with every session, the files each annotates and each
 thread under its file. A session drawn in buffers starts open, a hidden one closed. Each annotation
-is one row: a mark gutter, `●` for a thread not sent yet or `✓` for a sent one, the note's first
-line, its line and the time it was last sent. Opening a row shows the rest of its note, the source
-line and every send. `scholia-status-display-action` chooses how the buffer is shown.
+is one row: a mark gutter, `●` for a thread not sent yet or `✓` for a sent one, as
+`scholia-db-annotation-sent-p` tells, the note's first line, its line and the time it was last sent.
+Opening a row shows the rest of its note, the source line and every send.
+`scholia-status-display-action` chooses how the buffer is shown.
 
 The heading and each session's line count its annotations and the threads not sent yet. For a
 session bound to an agent for review they add, from `scholia-thread-status-function`, the turns
 queued, the turns unconfirmed and the threads unanswered: those whose last turn is delivered, the
 agent working on it or not. Unbound sessions, and every session while the function is nil, show no
-review counts.
+review counts, and a turn whose sends review did not make counts toward none.
 
 | Key | Command | Does |
 | --- | --- | --- |
@@ -299,6 +300,7 @@ session's.
 | `scholia-thread-refuse-read-only` TURNS | `scholia-thread` | signal a `user-error` when one of TURNS is read-only |
 | `scholia-thread-threads` ANNOTATIONS | `scholia-thread` | the threads ANNOTATIONS form, each its turns, root first |
 | `scholia-thread-walk` ANNOTATIONS FUNCTION | `scholia-thread` | call FUNCTION with each turn and its depth, depth-first |
+| `scholia-thread-descendants` ANNOTATION ANNOTATIONS | `scholia-thread` | the replies among ANNOTATIONS under ANNOTATION, however deep, each consed onto its depth, in walk order |
 | `scholia-thread-elide` THREAD LINES | `scholia-thread` | the glimpse of THREAD: plist `:root`, `:last`, `:folded` |
 | `scholia-thread-clip` TEXT LINES &optional HINT | `scholia-thread` | TEXT cut to LINES lines with `… N more lines`, never inside a code fence |
 | `scholia-thread-folded` COUNT &optional HINT | `scholia-thread` | the `… N earlier replies` line |
@@ -315,6 +317,7 @@ session's.
 | `scholia-db-add-agent-turn` SESSION-FILE FILE TURN | `scholia-db` | store an agent's turn once per session id and prompt id |
 | `scholia-db-update-send` SESSION-FILE ID SEND-ID &rest FIELDS | `scholia-db` | merge FIELDS into a send; `:typing`, `:typed`, `:delivered` and `:dropped` are never taken back |
 | `scholia-db-make-send` &rest FIELDS | `scholia-db` | a send record stamped now, with a fresh `:send-id` |
+| `scholia-db-annotation-sent-p` ANNOTATION | `scholia-db` | non-nil when ANNOTATION holds a send review did not make, or a review send `:typing` or later |
 | `scholia-db-make-id` | `scholia-db` | a fresh version 1 UUID |
 | `scholia-export-turn-reference` TURN | `scholia-export` | `[ID] text` |
 | `scholia-export-thread-reference` ROOT FILE | `scholia-export` | `[thread ROOT] @file:lines` |

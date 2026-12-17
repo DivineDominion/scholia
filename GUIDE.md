@@ -254,9 +254,9 @@ prefix argument.
 
 `scholia-session-clear` empties a session and keeps it: its name, colour and project assignments
 stay. By default it takes out the threads whose first note was sent, replies included, so what you
-annotated after a send survives; with a prefix argument it takes out every annotation. A typical
-round: annotate, send, clear, annotate again. To keep a round, start the next one in a new session
-instead, and hide the old one.
+annotated after a send survives, and so does a note only queued for review; with a prefix argument
+it takes out every annotation. A typical round: annotate, send, clear, annotate again. To keep a
+round, start the next one in a new session instead, and hide the old one.
 
 `scholia-session-export` writes a session to a file you name, as a printed Lisp plist you can diff,
 commit or hand to someone. `scholia-session-import` reads such a file into a session: into a new
@@ -334,8 +334,8 @@ for threads whose last turn reached the agent with no answer after it. Unbound s
 the counts above.
 
 A filled circle in the session's colour marks a session drawn in buffers, a hollow one a hidden
-session. `●` marks a thread not sent yet and `✓` a sent one. `TAB` on a row shows the rest of the
-note, the source line and every send. `?` shows every key:
+session. `●` marks a thread not sent yet, one only queued for review included, and `✓` a sent one.
+`TAB` on a row shows the rest of the note, the source line and every send. `?` shows every key:
 
 | Key | Command | Does |
 | --- | --- | --- |
@@ -466,10 +466,11 @@ Review session review; `limen annotations show 1b4e28ba-2fa1-11d2-883f-0016d3cca
 
 The thread's first delivery to an agent session carries the quoted anchor and the line naming the
 session; later turns carry the thread line, `in reply to [ID]` when they answer an earlier turn than
-the last, and `[ID] text`. Each turn then shows its status in the glimpse, the reading view and the
-dashboard: `◷` queued, `✎` typing, `✓` typed, `?` unconfirmed, `✓✓` delivered, `⋯` the agent working
-on it, `↩` answered. An agent's answers come back as turns of the thread, the agent's name their
-author. Unbound sessions send as described above.
+the last, and `[ID] text`. Each turn then shows its status in the glimpse and the reading view: `◷`
+queued, `✎` typing, `✓` typed, `?` unconfirmed, `✓✓` delivered, `⋯` the agent working on it, `↩`
+answered. The dashboard marks each thread sent or not and counts the queued and unconfirmed turns
+and the unanswered threads. An agent's answers come back as turns of the thread, the agent's name
+their author. Unbound sessions send as described above.
 
 ## Integrations
 

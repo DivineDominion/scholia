@@ -718,6 +718,19 @@ or nil when SESSION-FILE holds no such send."
   "Return the sends ANNOTATION was part of, oldest first."
   (plist-get annotation :sends))
 
+(defun scholia-db-annotation-sent-p (annotation)
+  "Return non-nil when a send of ANNOTATION reached its receiver.
+A send review did not make counts at once, and one review made once
+typing it began; a review send only queued, or dropped untyped, does
+not (AD-17)."
+  (and (seq-some (lambda (send)
+                   (or (not (scholia-db-send-review-p send))
+                       (scholia-db-send-typing send)
+                       (scholia-db-send-typed send)
+                       (scholia-db-send-delivered send)))
+                 (scholia-db-annotation-sends annotation))
+       t))
+
 (defun scholia-db-annotation-add-send (annotation send)
   "Return ANNOTATION with SEND appended to the sends it carried."
   (scholia-db--with-fields

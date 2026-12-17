@@ -482,6 +482,39 @@ An unbound session, legacy sends and all, shows today's counts only."
                                         (scholia-status-test--line "Sessions"))))))
         (setq-default scholia-session default-session)))))
 
+(ert-deftest scholia-status-10-a-root-review-only-queued-is-unsent ()
+  "A root whose review send was never typed draws ● and counts unsent (AD-17)."
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let* ((scholia-project-root-function (lambda () nil))
+           (scholia-thread-status-function nil)
+           (default-session (default-value 'scholia-session))
+           (with-send (lambda (annotation &rest fields)
+                        (plist-put annotation :sends
+                                   (list (apply #'scholia-db-make-send
+                                                :kind 'agent :target "t" fields))))))
+      (unwind-protect
+          (progn
+            (scholia-db-create-session (scholia-session-file "review"))
+            (scholia-db-store-record
+             (scholia-session-file "review")
+             (scholia-db-make-record
+              "/tmp/review.el"
+              (list (funcall with-send (scholia-status-test--annotation "q" "queued note")
+                             :queued "Q")
+                    (funcall with-send (scholia-status-test--annotation "t" "typing note")
+                             :queued "Q" :typing "T"))
+              "c"))
+            (setq-default scholia-session "review")
+            (with-current-buffer (scholia-status)
+              (should (string-match-p "\\`Sessions 1  · 2 annotations · 1 unsent"
+                                      (scholia-status-test--line "Sessions")))
+              (should (string-match-p "\\`    ● queued note "
+                                      (scholia-status-test--line "queued note")))
+              (should (string-match-p "\\`    ✓ typing note "
+                                      (scholia-status-test--line "typing note")))))
+        (setq-default scholia-session default-session)))))
+
 (ert-deftest scholia-status-11-delete-refuses-a-root-over-a-typed-reply ()
   "A root whose stored reply was typed to an agent is not deleted (AD-11)."
   (require 'scholia-status)

@@ -1094,6 +1094,28 @@ No buffer visits it, so what reads it reads it from disk."
       (let ((send (scholia-db-update-send session "id-root" "send-1" :dropped "T9")))
         (should (equal (scholia-db-send-dropped send) "T1"))))))
 
+(ert-deftest scholia-db-annotation-sent-p-counts-what-reached-a-receiver ()
+  "A send review made counts once typing began; any other send at once."
+  (let ((with-sends (lambda (&rest sends)
+                      (let ((annotation (scholia-db-make-annotation
+                                         "id-a" "note" 1 5 "text")))
+                        (dolist (send sends annotation)
+                          (setq annotation (scholia-db-annotation-add-send
+                                            annotation send))))))
+        (send (lambda (&rest fields)
+                (apply #'scholia-db-make-send :kind 'agent :target "t" fields))))
+    (should-not (scholia-db-annotation-sent-p (funcall with-sends)))
+    (should (scholia-db-annotation-sent-p (funcall with-sends (funcall send))))
+    (should-not (scholia-db-annotation-sent-p
+                 (funcall with-sends (funcall send :queued "Q"))))
+    (should-not (scholia-db-annotation-sent-p
+                 (funcall with-sends (funcall send :queued "Q" :dropped "D"))))
+    (dolist (reached '((:typing "T") (:typed "T") (:delivered "T")))
+      (should (scholia-db-annotation-sent-p
+               (funcall with-sends (apply send :queued "Q" reached)))))
+    (should (scholia-db-annotation-sent-p
+             (funcall with-sends (funcall send :queued "Q") (funcall send))))))
+
 (ert-deftest scholia-db-import-merges-sends-by-id-monotonically ()
   (scholia-test-with-session-directory
     (let* ((session (scholia-db-test--session-file "host"))

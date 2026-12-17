@@ -38,7 +38,7 @@
 (defvar-local scholia-view--origin nil
   "Where the reading view in this buffer was opened from, or nil.
 A plist: `:buffer' the buffer and `:chain-id' the chain whose thread it
-shows.")
+shows, and `:host' `slide-over' or `window', what shows it.")
 
 (defvar-local scholia-view--readings nil
   "Alist of chain ids and the reading views open for their threads.")
@@ -91,6 +91,7 @@ thread order."
   :parent special-mode-map
   "r" #'scholia-view-reply
   "q" #'scholia-view-step-back
+  "p" #'scholia-view-promote
   "C-c C-r" #'scholia-view-reply
   "C-c C-b" #'scholia-view-step-back)
 
@@ -184,31 +185,71 @@ AD-8)."
         (setq scholia-view--readings
               (assq-delete-all chain-id scholia-view--readings))))))
 
-(defun scholia-view--show-reading (buffer)
-  "Show the reading view BUFFER beside the code."
-  (display-buffer buffer))
+(defun scholia-view--slide-over-p ()
+  "Return non-nil when the reading view can slide over the selected window.
+That takes `cera-slide-over', which upstream cera may lack, and a
+graphic frame to hold the child frame."
+  (and (or (fboundp 'cera-slide-over) (require 'cera-frame nil t))
+       (fboundp 'cera-slide-over)
+       (display-graphic-p (selected-frame))))
 
 (defun scholia-view--open-reading (chain)
-  "Open the reading view of CHAIN's thread and return its buffer."
+  "Open the reading view of CHAIN's thread.
+It slides over the selected window where `scholia-view--slide-over-p'
+says it can, keeping the annotated line in view, and is the transcript
+popup of `scholia-thread-popup-function' where it cannot, or the thread
+buffer in a `display-buffer' window without a popup (AD-8)."
   (let* ((thread (scholia-view--thread chain))
-         (key (scholia-view--key chain))
-         (origin (current-buffer))
-         (buffer (scholia-view-reading-buffer (plist-get thread :session)
-                                              (plist-get thread :file)
-                                              (plist-get thread :turns))))
-    (with-current-buffer buffer
-      (setq scholia-view--origin (list :buffer origin :chain-id key))
-      (add-hook 'kill-buffer-hook #'scholia-view--forget-reading nil t))
-    (setf (alist-get key scholia-view--readings) buffer)
-    (scholia-view--show-reading buffer)
-    buffer))
+         (slide (scholia-view--slide-over-p)))
+    (if (and (not slide) scholia-thread-popup-function)
+        (funcall scholia-thread-popup-function (plist-get thread :session)
+                 (plist-get thread :file) (plist-get thread :root))
+      (let ((key (scholia-view--key chain))
+            (origin (current-buffer))
+            (buffer (scholia-view-reading-buffer (plist-get thread :session)
+                                                 (plist-get thread :file)
+                                                 (plist-get thread :turns))))
+        (with-current-buffer buffer
+          (setq scholia-view--origin
+                (list :buffer origin :chain-id key :host (if slide 'slide-over 'window)))
+          (add-hook 'kill-buffer-hook #'scholia-view--forget-reading nil t))
+        (setf (alist-get key scholia-view--readings) buffer)
+        (if slide
+            (cera-slide-over buffer (selected-window)
+                             (line-number-at-pos (overlay-start (car chain)))
+                             (lambda ()
+                               (when (buffer-live-p buffer)
+                                 (kill-buffer buffer))))
+          (display-buffer buffer))))))
 
 (defun scholia-view--close-reading (buffer)
-  "Close the reading view BUFFER, killing it and the window it was given."
+  "Close the reading view BUFFER, killing it and the window it was given.
+A slide-over closes with its buffer."
   (when (buffer-live-p buffer)
-    (if-let* ((window (get-buffer-window buffer t)))
-        (quit-window t window)
-      (kill-buffer buffer))))
+    (let ((window (get-buffer-window buffer t)))
+      (if (and window
+               (not (eq (plist-get (buffer-local-value 'scholia-view--origin buffer)
+                                   :host)
+                        'slide-over)))
+          (quit-window t window)
+        (kill-buffer buffer)))))
+
+(defun scholia-view-promote ()
+  "Close this reading view and open the thread's transcript popup instead.
+The popup is what `scholia-thread-popup-function' opens (FR-15, AD-8)."
+  (interactive)
+  (unless scholia-thread-popup-function
+    (user-error "No transcript popup: `scholia-thread-popup-function' is nil"))
+  (pcase-let* (((map :buffer :chain-id) scholia-view--origin)
+               (chain (and (buffer-live-p buffer)
+                           (with-current-buffer buffer
+                             (scholia-view--chain-of chain-id))))
+               (thread (if chain
+                           (with-current-buffer buffer (scholia-chain-thread chain))
+                         (user-error "The thread is no longer in its buffer"))))
+    (scholia-view--close-reading (current-buffer))
+    (funcall scholia-thread-popup-function (plist-get thread :session)
+             (plist-get thread :file) (plist-get thread :root))))
 
 
 ;;;; The thread pane

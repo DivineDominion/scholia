@@ -98,8 +98,11 @@ A thread is drawn as its glimpse, can be drawn whole in place, and opens in a re
 
 `C-c C-o`. Step the thread at point one view out: from the glimpse to the thread in place, every turn
 drawn whole, while that fits the window body, and from there, or from a glimpse that does not fit,
-to the reading view. The reading view is a buffer named `*scholia thread ID*` shown with
-`display-buffer`. It opens with the file and line, the anchor's stored text, and one section per
+to the reading view. The reading view is a buffer named `*scholia thread ID*`. On a graphic frame
+where cera provides `cera-slide-over`, it slides over the right `cera-slide-over-width` of the
+window, keeping the annotated line in view, and closes on `q`, `C-g` or focus returning to the code.
+Elsewhere it is the transcript popup `scholia-thread-popup-function` opens, and without one the
+buffer in a `display-buffer` window. The buffer opens with the file and line, the anchor's stored text, and one section per
 turn headed by its id, author and review status, its text rendered by lectio where it is installed.
 Signals a `user-error` in a buffer that draws its threads itself, such as a pull request's diff.
 
@@ -120,6 +123,7 @@ reads the reply as `scholia-reply-to` does, and a reading view is built again to
 | --- | --- |
 | `r`, `C-c C-r` | `scholia-view-reply` |
 | `q`, `C-c C-b` | `scholia-view-step-back` |
+| `p` | `scholia-view-promote`: close the view and open the transcript popup |
 | `g` | build the view again from the buffer it was opened from |
 
 ### scholia-view-hide-thread, scholia-view-show-thread
@@ -426,6 +430,7 @@ they belong to, and returns a string.
 | `scholia-render-color-function` | buffer-local variable | called with the owner, chain id and reply; returns a note's colour, or nil for the session's |
 | `scholia-render-thread-views` | buffer-local variable | non-nil draws threads as glimpses with status glyphs; nil draws every turn whole, as forge's diff buffers do |
 | `scholia-thread-status-function` | variable | called with the session and a turn; returns its review status, or nil for none |
+| `scholia-thread-popup-function` | variable | called with the session, file and thread root; opens the thread's transcript popup, or nil for none |
 | `scholia-thread-reply-function` | variable | called with the session, file and thread root by `scholia-view-reply`; opens the thread's composer, or nil to read the reply in the minibuffer |
 
 The source operations are `retrieve`, `open` and `describe`. The built-in access kinds are `file`,

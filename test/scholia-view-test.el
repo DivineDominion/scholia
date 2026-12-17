@@ -203,5 +203,78 @@ The thread is stored, and point is on the annotated text."
     (should (eq (plist-get (cdr (transient-get-suffix 'scholia-dispatch key)) :command)
                 command))))
 
+
+;;;; Reading view hosts
+
+(defmacro scholia-view-test--on-display (graphic &rest body)
+  "Evaluate BODY as on a GRAPHIC frame, recording slide-overs and popups.
+BODY sees `slides', the arguments of each `cera-slide-over' call, and
+`popups', those of each popup function call, newest first."
+  (declare (indent 1) (debug (form body)))
+  `(let ((slides nil)
+         (popups nil))
+     (cl-letf (((symbol-function 'scholia-view--slide-over-p) (lambda () ,graphic))
+               ((symbol-function 'cera-slide-over)
+                (lambda (&rest arguments) (push arguments slides) nil)))
+       (let ((scholia-thread-popup-function
+              (lambda (&rest arguments) (push arguments popups))))
+         ,@body))))
+
+(ert-deftest scholia-view-slides-over-only-on-a-graphic-frame-with-cera ()
+  (cl-letf (((symbol-function 'cera-slide-over) #'ignore))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t)))
+      (should (scholia-view--slide-over-p)))
+    (cl-letf (((symbol-function 'display-graphic-p) #'ignore))
+      (should-not (scholia-view--slide-over-p)))))
+
+(ert-deftest scholia-view-slides-the-reading-view-over-the-code ()
+  "AC-13: on a graphic frame the reading view is a slide-over, killed on close."
+  (scholia-view-test--with-thread "note" '("first")
+    (scholia-view-test--on-display t
+      (scholia-view-step)
+      (scholia-view-step)
+      (should-not popups)
+      (pcase-let ((`((,buffer ,window ,keep-line ,on-close)) slides))
+        (should (eq (buffer-local-value 'major-mode buffer) 'scholia-view-reading-mode))
+        (should (eq window (selected-window)))
+        (should (= keep-line 1))
+        (funcall on-close)
+        (should-not (buffer-live-p buffer)))
+      (should (equal (scholia-view-test--panes) '("note" "first")))
+      (scholia-view-step)
+      (let ((buffer (car (car slides))))
+        (scholia-view-step-back)
+        (should-not (buffer-live-p buffer))))))
+
+(ert-deftest scholia-view-opens-the-popup-on-a-terminal ()
+  (scholia-view-test--with-thread "note" '("first")
+    (scholia-view-test--on-display nil
+      (scholia-view-step)
+      (scholia-view-step)
+      (should-not slides)
+      (should-not (scholia-view-test--reading-buffers))
+      (should (equal (mapcar (lambda (call)
+                               (list (nth 0 call) (nth 1 call)
+                                     (scholia-db-annotation-id (nth 2 call))))
+                             popups)
+                     (list (list "view" (buffer-file-name)
+                                 (scholia-core--chain-id (scholia-view-test--chain)))))))))
+
+(ert-deftest scholia-view-promotes-the-reading-view-to-the-popup ()
+  (scholia-view-test--with-thread "note" '("first")
+    (scholia-view-test--on-display t
+      (scholia-view-step)
+      (scholia-view-step)
+      (let ((buffer (car (car slides))))
+        (should (eq (keymap-lookup scholia-view-reading-mode-map "p")
+                    #'scholia-view-promote))
+        (with-current-buffer buffer
+          (scholia-view-promote))
+        (should-not (buffer-live-p buffer))
+        (should (equal (scholia-db-annotation-text (nth 2 (car popups))) "note"))))
+    (scholia-view-step)
+    (with-current-buffer (car (scholia-view-test--reading-buffers))
+      (should-error (scholia-view-promote) :type 'user-error))))
+
 (provide 'scholia-view-test)
 ;;; scholia-view-test.el ends here

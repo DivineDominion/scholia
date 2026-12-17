@@ -310,5 +310,64 @@
                    ("g" . scholia-status-refresh)))
     (should (eq (keymap-lookup scholia-status-mode-map key) command))))
 
+(ert-deftest scholia-status-08-send-splits-a-selection-by-binding ()
+  "A bound session's never-typed user turns go to review, the rest to herdr.
+An unbound session resends what it sent before, as it always did; a
+bound session without a review function sends its new turns to herdr."
+  (require 'scholia-status)
+  (scholia-test-with-session-directory
+    (let* ((bound (scholia-session-file "bound"))
+           (loose (scholia-session-file "loose"))
+           (legacy (scholia-db-make-send :kind 'agent :target "claude"))
+           (root (scholia-db-annotation-add-send
+                  (scholia-status-test--annotation "root" "sent root") legacy))
+           (answer (scholia-db-annotation-set-agent
+                    (scholia-status-test--annotation "answer" "agent answer" "root")
+                    "claude" "s1"))
+           (queued (scholia-db-annotation-add-send
+                    (scholia-status-test--annotation "queued" "queued turn" "root")
+                    (scholia-db-make-send :kind 'agent :queued "Q" :agent "claude")))
+           (fresh (scholia-status-test--annotation "fresh" "new turn" "root"))
+           (resent (scholia-db-annotation-add-send
+                    (scholia-status-test--annotation "resent" "sent loose") legacy))
+           (bound-record (scholia-db-make-record
+                          "/tmp/bound.el" (list root answer queued fresh) "seed"))
+           (loose-record (scholia-db-make-record "/tmp/loose.el" (list resent) "seed"))
+           (selected
+            (append (mapcar (lambda (annotation)
+                              (scholia-db-make-entry "bound" "/tmp/bound.el"
+                                                     bound-record annotation))
+                            (list root answer queued fresh))
+                    (list (scholia-db-make-entry "loose" "/tmp/loose.el"
+                                                 loose-record resent))))
+           (reviewed nil)
+           (sent nil)
+           (scholia-review-send-function
+            (lambda (session entries) (push (list session entries) reviewed))))
+      (scholia-db-set-session-value bound scholia-db-review-agent-key "claude")
+      (scholia-db-store-record bound bound-record)
+      (scholia-db-store-record loose loose-record)
+      (cl-letf (((symbol-function 'scholia-status--payload)
+                 (lambda (entries _format)
+                   (mapconcat (lambda (entry)
+                                (scholia-db-annotation-text
+                                 (scholia-db-entry-annotation entry)))
+                              entries ", ")))
+                ((symbol-function 'scholia-herdr--send)
+                 (lambda (annotations payload &rest _)
+                   (push (list annotations payload) sent))))
+        (scholia-status-send selected)
+        (should (equal reviewed `(("bound" (("/tmp/bound.el" ,fresh))))))
+        (should (equal sent `(((,resent) "sent loose"))))
+        (setq reviewed nil sent nil)
+        (let ((scholia-review-send-function nil))
+          (scholia-status-send selected))
+        (should-not reviewed)
+        (should (equal sent `(((,fresh ,resent) "new turn, sent loose"))))
+        (setq sent nil)
+        (should-error (scholia-status-send (seq-take selected 3)) :type 'user-error)
+        (should-not reviewed)
+        (should-not sent)))))
+
 (provide 'scholia-status-test)
 ;;; scholia-status-test.el ends here

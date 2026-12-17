@@ -111,6 +111,110 @@
                             (list root) (list root other nested reply stray)))
                    '("root" "nested" "reply")))))
 
+(defmacro scholia-herdr-test--with-agent (prompts &rest body)
+  "Evaluate BODY with agent-1 the default target, pushing its prompts to PROMPTS."
+  (declare (indent 1) (debug (symbolp body)))
+  `(let ((scholia-herdr-default-target "agent-1"))
+     (cl-letf (((symbol-function 'herdr-agent-sessions)
+                (lambda ()
+                  (list '((kind . "herdr") (terminal_id . "t1")
+                          (agent . "claude") (name . "agent-1")))))
+               ((symbol-function 'herdr-terminal-entries) (lambda () nil))
+               ((symbol-function 'herdr-agent-prompt)
+                (lambda (_target text &rest _) (push text ,prompts)))
+               ((symbol-function 'herdr-input-send)
+                (lambda (&rest _) (error "The agent target was typed into"))))
+       ,@body)))
+
+(defun scholia-herdr-test--reply-id (text)
+  "Return the id of the stored reply of this buffer's file carrying TEXT."
+  (scholia-db-annotation-id
+   (seq-find (lambda (annotation)
+               (equal (scholia-db-annotation-text annotation) text))
+             (scholia-db-record-annotations
+              (scholia-db-record (scholia-session-file) (buffer-file-name))))))
+
+(defun scholia-herdr-test--review-thread ()
+  "Send the note on alpha, then answer it and bind the session to claude.
+The thread gains a queued turn, an agent turn and a turn never typed."
+  (scholia-create-chain 1 6 "alpha")
+  (goto-char 2)
+  (let ((prompts nil))
+    (scholia-herdr-test--with-agent prompts
+      (scholia-herdr-send))
+    (should (= (length prompts) 1)))
+  (let ((root (scholia-core--chain-id (car (scholia-buffer-chains))))
+        (session (scholia-session-file)))
+    (scholia-reply-to "queued turn" root)
+    (scholia-reply-to "new turn" root)
+    (scholia-db-add-send-batch
+     session (list (scholia-herdr-test--reply-id "queued turn"))
+     (scholia-db-make-send :kind 'agent :queued "Q" :agent "claude"))
+    (scholia-db-add-agent-turn
+     session (buffer-file-name)
+     (scholia-db-annotation-set-agent
+      (scholia-db-make-annotation (scholia-db-make-id) "agent answer"
+                                  nil nil nil nil nil root)
+      "claude" "s1" "p1"))
+    (scholia-db-set-session-value session scholia-db-review-agent-key "claude")))
+
+(defun scholia-herdr-test--entry-texts (entries)
+  "Return ENTRIES with every turn given as its text."
+  (mapcar (lambda (entry)
+            (cons (car entry) (mapcar #'scholia-db-annotation-text (cdr entry))))
+          entries))
+
+(ert-deftest scholia-herdr-bound-resend-hands-only-never-typed-turns-to-review ()
+  "Every send path of a bound session hands review its never-typed user turns.
+The root sent before, the queued turn and the agent's answer stay out,
+and nothing is typed (AC-17)."
+  (scholia-herdr-test--with-buffer
+    (scholia-herdr-test--review-thread)
+    (let* ((reviewed nil)
+           (prompts nil)
+           (file (buffer-file-name))
+           (scholia-review-send-function
+            (lambda (session entries)
+              (push (cons session (scholia-herdr-test--entry-texts entries))
+                    reviewed)))
+           (expected `("selected" (,file "new turn"))))
+      (should (equal (scholia-herdr-test--entry-texts
+                      (scholia-herdr-annotations 'point))
+                     `((,file "new turn"))))
+      (scholia-herdr-test--with-agent prompts
+        (goto-char 2)
+        (scholia-herdr-send)
+        (scholia-herdr-send-region 1 20)
+        (scholia-herdr-send-file)
+        (scholia-herdr-send-session "selected"))
+      (should-not prompts)
+      (should (equal reviewed (make-list 4 expected))))))
+
+(ert-deftest scholia-herdr-bound-session-without-review-types-only-new-turns ()
+  "A bound session with no review function types its never-typed turns itself."
+  (scholia-herdr-test--with-buffer
+    (scholia-herdr-test--review-thread)
+    (let ((prompts nil)
+          (scholia-review-send-function nil)
+          (scholia-herdr-send-format 'compact))
+      (scholia-herdr-test--with-agent prompts
+        (scholia-herdr-send-file))
+      (should (= (length prompts) 1))
+      (should (string-match-p "new turn" (car prompts)))
+      (should-not (string-match-p "queued turn\\|agent answer\\|— alpha" (car prompts))))))
+
+(ert-deftest scholia-herdr-unbound-resend-sends-again-as-before ()
+  "An unbound session sends an annotation it already sent once more (INV-5)."
+  (scholia-herdr-test--with-buffer
+    (scholia-create-chain 1 6 "alpha")
+    (goto-char 2)
+    (let ((prompts nil))
+      (scholia-herdr-test--with-agent prompts
+        (scholia-herdr-send)
+        (scholia-herdr-send))
+      (should (= (length prompts) 2))
+      (should (equal (mapcar #'length (scholia-herdr-test--sends)) '(2))))))
+
 (ert-deftest scholia-herdr-send-dispatches-a-herdr-terminal-without-an-agent ()
   (scholia-herdr-test--with-buffer
     (scholia-create-chain 7 11 "beta")

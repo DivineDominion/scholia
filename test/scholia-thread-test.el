@@ -141,6 +141,26 @@ Signal an ERT test failure when TEXT was not rendered."
                       (cons (scholia-db-annotation-id annotation) depth)))
                    '(("id-a" . 0) ("id-b" . 1) ("id-p" . 0) ("id-q" . 1))))))
 
+(ert-deftest scholia-thread-descendants-keep-to-the-annotation-they-hang-off ()
+  "Only the replies under the annotation come back, a cycle among them ended."
+  (let* ((other (scholia-thread-test--annotation "id-x" "note on another line"))
+         (cycle-head (scholia-thread-test--reply "id-p" "points at q" "id-q"))
+         (cycle-tail (scholia-thread-test--reply "id-q" "points at p" "id-p"))
+         (annotations
+          (append (list other
+                        (scholia-thread-test--reply "id-x1" "on x" "id-x")
+                        (scholia-thread-test--reply "id-x2" "deep on x" "id-x1")
+                        cycle-head cycle-tail)
+                  (scholia-thread-test--thread)))
+         (depths (lambda (annotation)
+                   (mapcar (pcase-lambda (`(,depth . ,reply))
+                             (cons (scholia-db-annotation-id reply) depth))
+                           (scholia-thread-descendants annotation annotations)))))
+    (should (equal (funcall depths (scholia-thread-test--annotation "id-a" "a"))
+                   '(("id-b" . 1) ("id-d" . 2) ("id-c" . 1))))
+    (should (equal (funcall depths other) '(("id-x1" . 1) ("id-x2" . 2))))
+    (should (equal (funcall depths cycle-head) '(("id-q" . 1))))))
+
 
 ;;;; The renderer
 

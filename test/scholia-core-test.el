@@ -1115,6 +1115,39 @@ The root's sends are read from the store; a queued turn stays editable."
             (scholia-delete-annotation))
           (should-not (scholia-buffer-chains)))))))
 
+(ert-deftest scholia-core-replies-stay-with-the-thread-they-answer ()
+  "A nested reply in one thread is never cached under another thread."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "nested")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (scholia-mode 1)
+      (goto-char 1)
+      (scholia-annotate "thread A")
+      (goto-char 25)
+      (scholia-annotate "thread X")
+      (scholia-save-annotations)
+      (let* ((key (lambda (start)
+                    (overlay-get
+                     (car (seq-find (lambda (chain)
+                                      (= (overlay-start (car chain)) start))
+                                    (scholia-buffer-chains)))
+                     'scholia--chain-id)))
+             (replies (lambda (start)
+                        (mapcar (pcase-lambda (`(,depth . ,reply))
+                                  (cons depth (scholia-db-annotation-text reply)))
+                                (alist-get (funcall key start) scholia--replies)))))
+        (scholia-reply-to "x1" (scholia-core--chain-id
+                                (seq-find (lambda (chain)
+                                            (= (overlay-start (car chain)) 25))
+                                          (scholia-buffer-chains))))
+        (scholia-reply-to "x2 deep"
+                          (scholia-db-annotation-id
+                           (cdar (alist-get (funcall key 25) scholia--replies))))
+        (scholia-reload-annotations (buffer-file-name buffer))
+        (should-not (funcall replies 1))
+        (should (equal (funcall replies 25) '((1 . "x1") (2 . "x2 deep"))))))))
+
 ;;;; Display
 
 (ert-deftest scholia-core-hidden-annotations-stay-attached ()

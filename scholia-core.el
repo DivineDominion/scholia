@@ -693,14 +693,7 @@ whose replies changed."
                              (equal (scholia-db-annotation-id candidate) id))
                            annotations)))
       (when root
-        (let ((replies
-               (delq nil
-                     (scholia-thread-walk
-                      (cons root (seq-filter #'scholia-db-annotation-reply-p
-                                             annotations))
-                      (lambda (annotation depth)
-                        (unless (zerop depth)
-                          (cons depth annotation)))))))
+        (let ((replies (scholia-thread-descendants root annotations)))
           (let ((key (overlay-get (car chain) 'scholia--chain-id)))
             (unless (and changed-only
                          (equal replies (alist-get key scholia--replies)))

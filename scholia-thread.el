@@ -82,6 +82,24 @@ points, so a cycle an imported session carries terminates."
         (descend annotation 0)))
     (nreverse results)))
 
+(defun scholia-thread-descendants (annotation annotations)
+  "Return the replies among ANNOTATIONS under ANNOTATION, however deep.
+Each is consed onto its depth below ANNOTATION, the replies answering it
+directly at depth 1, in the order `scholia-thread-walk' visits them.  No
+reply comes back twice, so a cycle among them terminates."
+  (let ((visited (list (scholia-db-annotation-id annotation)))
+        (results nil))
+    (cl-labels
+        ((descend (parent depth)
+           (dolist (child (scholia-thread-children parent annotations))
+             (let ((id (scholia-db-annotation-id child)))
+               (unless (member id visited)
+                 (push id visited)
+                 (push (cons depth child) results)
+                 (descend child (1+ depth)))))))
+      (descend annotation 1))
+    (nreverse results)))
+
 
 (defun scholia-thread-threads (annotations)
   "Return the threads ANNOTATIONS form, each a list of its turns.

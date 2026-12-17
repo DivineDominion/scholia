@@ -1064,5 +1064,150 @@ A reply keeps its place and its new text after a reload."
               (should-not scholia-mode)))
         (global-scholia-mode -1)))))
 
+
+;;;; Reloading from the store
+
+(defun scholia-core-test--rewrite-stored (session file id &rest fields)
+  "Give the annotation ID stored for FILE in SESSION FIELDS, as another writer."
+  (let ((record (scholia-db-record session file)))
+    (scholia-db-store-record
+     session
+     (scholia-db-make-record
+      file
+      (mapcar (lambda (annotation)
+                (if (equal (scholia-db-annotation-id annotation) id)
+                    (apply #'scholia-db--with-fields annotation fields)
+                  annotation))
+              (scholia-db-record-annotations record))
+      (scholia-db-record-checksum record)))))
+
+(ert-deftest scholia-core-reload-takes-up-what-another-writer-stored ()
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "reload")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (let ((scholia-annotation-authors nil)
+            (file (buffer-file-name buffer)))
+        (scholia-mode 1)
+        (goto-char 13)
+        (scholia-annotate "on gamma")
+        (scholia-save-annotations)
+        (let* ((session (scholia-session-file))
+               (chain (car (scholia-buffer-chains)))
+               (tick (buffer-modified-tick)))
+          (scholia-db-add-agent-turn
+           session file
+           (scholia-db-annotation-set-agent
+            (scholia-db-make-annotation "id-agent" "an answer" nil nil nil
+                                        nil nil (scholia-core--chain-id chain))
+            "claude" "s1" "p1"))
+          (scholia-db-add-root session file 4 4 "a new thread")
+          (scholia-reload-annotations file "elsewhere")
+          (should (= (length (scholia-buffer-chains)) 1))
+          (should (equal (mapcar #'car (scholia-core-test--pane-texts chain))
+                         '("on gamma")))
+          (scholia-reload-annotations file)
+          (should (= (buffer-modified-tick) tick))
+          (should (equal (buffer-string) scholia-core-test--source))
+          (should (equal (mapcar #'car (scholia-core-test--pane-texts chain))
+                         '("on gamma" "an answer")))
+          (let ((added (nth 1 (scholia-buffer-chains))))
+            (scholia-test-should-overlay-range (car added) 25 37)
+            (should (equal (mapcar #'car (scholia-core-test--pane-texts added))
+                           '("a new thread"))))
+          (scholia-reload-annotations file)
+          (should (= (length (scholia-buffer-chains)) 2))
+          (should (= (length (scholia-core-test--pane-texts chain)) 2)))))))
+
+(ert-deftest scholia-core-reload-leaves-unsaved-buffer-edits-standing ()
+  "A reload only adds to the buffer and never writes the store.
+The buffer's text and modified state, a chain not yet stored and a note
+edited but not saved stand as they are.  A root the store gained is
+placed by its text, and one whose text the buffer no longer holds is kept
+unplaced and survives the next save."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "unsaved")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (let ((file (buffer-file-name buffer)))
+        (scholia-mode 1)
+        (goto-char 13)
+        (scholia-annotate "on gamma")
+        (scholia-save-annotations)
+        (let ((session (scholia-session-file))
+              (chain (car (scholia-buffer-chains))))
+          (scholia-db-add-root session file 4 4 "moved thread")
+          (scholia-db-add-root session file 1 1 "lost thread")
+          (scholia-core-test--rewrite-stored session file
+                                             (scholia-core--chain-id chain)
+                                             :text "changed elsewhere")
+          (goto-char (point-min))
+          (insert "intro\n")
+          (search-forward "alpha")
+          (replace-match "omega" t t)
+          (scholia-set-chain-text chain "edited, unsaved")
+          (search-forward "delta")
+          (scholia-annotate "unsaved note")
+          (let ((text (buffer-string))
+                (stored (scholia-core-test--texts
+                         (scholia-core-test--stored session file))))
+            (scholia-reload-annotations file)
+            (should (equal (buffer-string) text))
+            (should (buffer-modified-p))
+            (should (equal (scholia-core-test--texts
+                            (scholia-core-test--stored session file))
+                           stored)))
+          (should (equal (sort (scholia-core-test--notes) #'string<)
+                         '("edited, unsaved" "moved thread" "unsaved note")))
+          (scholia-test-should-overlay-range
+           (car (seq-find (lambda (candidate)
+                            (equal (scholia-core-test--chain-text candidate)
+                                   "moved thread"))
+                          (scholia-buffer-chains)))
+           31 43)
+          (should (equal (mapcar #'scholia-db-annotation-text
+                                 scholia--unplaced-annotations)
+                         '("lost thread")))
+          (scholia-save-annotations)
+          (let ((stored (scholia-core-test--stored session file)))
+            (should (equal (scholia-core-test--texts stored)
+                           '("edited, unsaved" "lost thread" "moved thread"
+                             "unsaved note")))
+            (should (= (length (delete-dups
+                                (mapcar #'scholia-db-annotation-id stored)))
+                       4))))))))
+
+(ert-deftest scholia-core-chain-at-point-names-the-thread-and-its-turn ()
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "chain-at")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (let ((file (buffer-file-name buffer)))
+        (scholia-mode 1)
+        (goto-char 13)
+        (scholia-annotate "on gamma")
+        (scholia-save-annotations)
+        (let* ((session (scholia-session-file))
+               (id (scholia-core--chain-id (car (scholia-buffer-chains)))))
+          (scholia-core-test--rewrite-stored session file id
+                                             :review-agent "claude")
+          (goto-char 24)
+          (should-not (scholia-chain-at-point))
+          (goto-char 14)
+          (let* ((at (scholia-chain-at-point))
+                 (root (plist-get at :root)))
+            (should (equal (plist-get at :session) "chain-at"))
+            (should (equal (plist-get at :file) file))
+            (should (equal (scholia-db-annotation-id root) id))
+            (should (equal (scholia-db-annotation-text root) "on gamma"))
+            (should (equal (scholia-db-annotation-review-agent root) "claude"))
+            (should (equal (plist-get at :turn) root)))
+          (goto-char 26)
+          (scholia-annotate "not stored yet")
+          (let ((at (scholia-chain-at-point)))
+            (should (equal (scholia-db-annotation-text (plist-get at :root))
+                           "not stored yet"))
+            (should (equal (plist-get at :turn) (plist-get at :root)))))))))
+
 (provide 'scholia-core-test)
 ;;; scholia-core-test.el ends here

@@ -435,14 +435,85 @@ changed palette shows at once and nothing is read back from disk."
         (scholia-refresh-chain-face chain)
         (scholia-render-chain chain)))))
 
+(defun scholia-core--root-ids (session)
+  "Return the ids of the roots this buffer holds for SESSION, drawn or not."
+  (append (mapcar #'scholia-core--chain-id
+                  (seq-filter (lambda (chain)
+                                (equal (or (scholia-chain-owner chain)
+                                           (scholia-session-name))
+                                       session))
+                              (scholia-buffer-chains)))
+          (mapcar #'scholia-db-annotation-id
+                  (append (scholia-core--state-get session :unplaced)
+                          (scholia-core--state-get session :hidden)))))
+
+(defun scholia-core--reload-session (session source revision checksum)
+  "Take up into this buffer what SESSION's record for SOURCE gained.
+REVISION is the one the buffer shows and CHECKSUM its fingerprint.  A
+root the buffer holds in no form is placed as a load places it, kept
+unplaced where its text is gone, and drawn; every chain's replies are
+read again and a chain whose replies changed is drawn again."
+  (when-let* ((record (scholia-db-record (scholia-session-file session) source)))
+    (let* ((known (scholia-core--root-ids session))
+           (split (scholia-core--split-roots
+                   (seq-remove (lambda (annotation)
+                                 (or (scholia-db-annotation-reply-p annotation)
+                                     (member (scholia-db-annotation-id annotation)
+                                             known)))
+                               (scholia-db-record-annotations record))
+                   revision))
+           (fresh (cdr split))
+           (ids (mapcar #'scholia-db-annotation-id fresh)))
+      (scholia-core--state-put
+       session :hidden (append (scholia-core--state-get session :hidden)
+                               (car split)))
+      (scholia-core--state-put
+       session :unplaced (append (scholia-core--state-get session :unplaced)
+                                 fresh))
+      (scholia-core--restore-placed
+       (scholia-db-buffer-annotations
+        (scholia-db-make-record
+         source fresh
+         (if revision checksum (scholia-db-record-checksum record)))
+        checksum)
+       session)
+      (scholia-core--cache-replies (scholia-db-record-annotations record) t)
+      (let ((placed (seq-filter (lambda (chain)
+                                  (member (scholia-core--chain-id chain) ids))
+                                (scholia-buffer-chains))))
+        (scholia-core--advance-colors placed)
+        (mapc #'scholia-render-chain placed))
+      (when (equal session (scholia-session-name))
+        (setq scholia--hidden-revision-annotations
+              (scholia-core--state-get session :hidden)
+              scholia--unplaced-annotations
+              (scholia-core--state-get session :unplaced))))))
+
 (defun scholia-reload-annotations (file &optional session)
   "Reload FILE's annotations of SESSION from the store and redraw them.
 Every buffer visiting FILE takes up the turns another writer stored
 meanwhile, an agent's turns and replies among them, and redraws the
 thread panes they change, without a revert (FR-19).  SESSION defaults
-to every session those buffers show."
-  (ignore file session)
-  (error "Not implemented"))
+to every session those buffers show.
+
+A reload only adds to a buffer and writes nothing.  The buffer's text
+and modified state, a chain not stored yet and a note edited but not
+saved stand as they are: a root the buffer holds keeps its text and
+place, and only its replies are read again.  A root the buffer does not
+hold is placed by its text as a load places it, and one whose text the
+buffer no longer holds is kept unplaced, so the next save stores it
+back."
+  (let ((source (expand-file-name file)))
+    (dolist (buffer (scholia-core--annotated-buffers))
+      (with-current-buffer buffer
+        (let ((location (scholia-locate-source 'capture (point-min))))
+          (when (equal (scholia-locate-location-source-id location) source)
+            (let ((revision (scholia-locate-location-revision location))
+                  (checksum (scholia-buffer-checksum)))
+              (dolist (owner (scholia-effective-sessions))
+                (when (or (null session) (equal owner session))
+                  (scholia-core--reload-session
+                   owner source revision checksum))))))))))
 
 (defun scholia-core--disarm-quit-save ()
   "Drop the quit save once this buffer is the last that needed it.
@@ -528,23 +599,32 @@ naming the session itself still gets the signal from
                               name fallback)
         (setq-local scholia-session fallback))))))
 
+(defun scholia-core--split-roots (roots revision)
+  "Return ROOTS a buffer showing REVISION hides, consed onto those it shows.
+A buffer of the working tree hides the roots of a revision unless
+`scholia-show-revision-annotations' is on, and a buffer of a revision
+shows that revision's roots alone."
+  (let ((hidden (and (not revision)
+                     (not scholia-show-revision-annotations)
+                     (seq-filter #'scholia-db-annotation-revision roots))))
+    (cons hidden
+          (if revision
+              (seq-filter (lambda (root)
+                            (equal (scholia-db-annotation-revision root)
+                                   revision))
+                          roots)
+            (seq-difference roots hidden)))))
+
 (defun scholia-core--initialize-session (session source revision checksum)
   "Restore SESSION's annotations for SOURCE at REVISION and CHECKSUM."
   (let* ((record (or (scholia-db-record (scholia-session-file session) source)
                      (scholia-db-make-record source nil nil)))
-         (annotations (seq-remove #'scholia-db-annotation-reply-p
-                                  (scholia-db-record-annotations record)))
-         (hidden (and (not revision)
-                      (not scholia-show-revision-annotations)
-                      (seq-filter #'scholia-db-annotation-revision
-                                  annotations)))
-         (visible (if revision
-                      (seq-filter
-                       (lambda (annotation)
-                         (equal (scholia-db-annotation-revision annotation)
-                                revision))
-                       annotations)
-                    (seq-difference annotations hidden))))
+         (split (scholia-core--split-roots
+                 (seq-remove #'scholia-db-annotation-reply-p
+                             (scholia-db-record-annotations record))
+                 revision))
+         (hidden (car split))
+         (visible (cdr split)))
     (scholia-core--session-state session)
     (scholia-core--state-put session :hidden hidden)
     (scholia-core--state-put session :unplaced visible)
@@ -598,8 +678,10 @@ way.  Only the notes whose state changed are drawn again."
   "Stop marking the annotations point is in."
   (remove-hook 'post-command-hook #'scholia-core--emphasize-at-point t))
 
-(defun scholia-core--cache-replies (annotations)
-  "Hold the replies among ANNOTATIONS against the chains they answer."
+(defun scholia-core--cache-replies (annotations &optional changed-only)
+  "Hold the replies among ANNOTATIONS against the chains they answer.
+Each chain they answer is drawn again, or with CHANGED-ONLY only one
+whose replies changed."
   (dolist (chain (scholia-buffer-chains))
     (let* ((id (scholia-core--chain-id chain))
            (root (seq-find (lambda (candidate)
@@ -614,10 +696,11 @@ way.  Only the notes whose state changed are drawn again."
                       (lambda (annotation depth)
                         (unless (zerop depth)
                           (cons depth annotation)))))))
-          (setf (alist-get (overlay-get (car chain) 'scholia--chain-id)
-                           scholia--replies)
-                replies)
-          (scholia-render-chain chain))))))
+          (let ((key (overlay-get (car chain) 'scholia--chain-id)))
+            (unless (and changed-only
+                         (equal replies (alist-get key scholia--replies)))
+              (setf (alist-get key scholia--replies) replies)
+              (scholia-render-chain chain))))))))
 
 (defvar scholia-core--visibility-restored nil
   "Whether the stored visibility has been read in this Emacs yet.
@@ -785,8 +868,20 @@ editor stores annotations after accepting input and removing its field."
 The value is a plist: `:session' the session the thread is stored in,
 `:file' the file it annotates, `:root' its root annotation and `:turn'
 the turn point is on, the root where point is on the annotated text.
-Nil comes back where point is on no annotation (FR-17, AD-10)."
-  (error "Not implemented"))
+Nil comes back where point is on no annotation (FR-17, AD-10).  Of
+several threads covering point the first in buffer order is taken.  The
+root is the annotation as a save would store it: the buffer's text and
+place over the fields only the store holds, such as its sends."
+  (when-let* ((chain (car (scholia-chains-at))))
+    (pcase-let* ((`(,session-file . ,source) (scholia-core--chain-record chain))
+                 (record (and source (scholia-db-record session-file source)))
+                 (root (scholia-db--carry-forward
+                        (scholia-core--chain-annotation chain)
+                        (scholia-db-record-annotations record))))
+      (list :session (or (scholia-chain-owner chain) (scholia-session-name))
+            :file source
+            :root root
+            :turn root))))
 
 (defun scholia-delete-annotation ()
   "Delete the selected annotation at point and the note drawn for it.

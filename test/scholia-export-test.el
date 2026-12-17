@@ -355,6 +355,38 @@ touches is a file the user keeps."
                     (list '(:id "a1" :line 1 :text "Hi")))
                    "[thread a1] @src/app.typ:1\n\n[a1] Hi"))))
 
+(ert-deftest scholia-export-thread-turns-payload-gives-turns-as-the-thread-has-them ()
+  "Each given turn answers as it does in the whole thread, the rest left out."
+  (let ((scholia-export-directory "/p/")
+        (scholia-thread-status-function
+         (lambda (_session turn)
+           (pcase (plist-get turn :id)
+             ("r2" 'queued)))))
+    (should (equal (scholia-export-thread-turns-payload
+                    "review" "/p/src/app.typ" scholia-export-test--review
+                    (list (scholia-export-test--review-turn "r2")
+                          (scholia-export-test--review-turn "r3"))
+                    "r2")
+                   (string-join
+                    '("[thread a1] @src/app.typ:3-4"
+                      "> first"
+                      "> second line"
+                      ""
+                      "▶ [r2] Width."
+                      "  — ana · queued"
+                      ""
+                      "[r3] Back to the root."
+                      "  — re [a1]")
+                    "\n")))
+    (should (equal (scholia-export-thread-turns-payload
+                    "review" "/p/src/app.typ" scholia-export-test--review nil)
+                   "[thread a1] @src/app.typ:3-4\n> first\n> second line"))
+    (should (equal (scholia-export-thread-turns-payload
+                    "review" "/p/src/app.typ" scholia-export-test--review
+                    scholia-export-test--review "r1")
+                   (scholia-export-thread-payload
+                    "review" "/p/src/app.typ" scholia-export-test--review "r1")))))
+
 (ert-deftest scholia-export-turn-payload-carries-references-only ()
   (let ((scholia-export-directory "/p/")
         (file "/p/src/app.typ"))

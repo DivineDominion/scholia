@@ -322,6 +322,7 @@ session's.
 | `scholia-export-turn-reference` TURN | `scholia-export` | `[ID] text` |
 | `scholia-export-thread-reference` ROOT FILE | `scholia-export` | `[thread ROOT] @file:lines` |
 | `scholia-export-thread-payload` SESSION FILE THREAD &optional MARKED | `scholia-export` | the thread in reference form: its line, the quoted anchor, each turn with author and status, MARKED behind `▶ ` |
+| `scholia-export-thread-turns-payload` SESSION FILE THREAD TURNS &optional MARKED | `scholia-export` | the same form giving only TURNS of THREAD, none for nil, each naming the turn it answers as it does in all of THREAD |
 | `scholia-export-turn-payload` FILE THREAD TURN &optional INTRODUCE | `scholia-export` | the text typing TURN: the thread line, `in reply to [ID]` when TURN answers an earlier turn than the last, and TURN; INTRODUCE, a session name, adds the quoted anchor and a line naming the session and `limen annotations show ROOT` |
 
 A turn an agent wrote holds these fields beside an annotation's own:

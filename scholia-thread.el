@@ -129,6 +129,26 @@ selects through this one function (TR-1, AD-16)."
         entries)))))
 
 
+;;;; Turns a send has frozen
+
+(defun scholia-thread-read-only-p (turn)
+  "Return non-nil when TURN can no longer be edited or deleted.
+A review send of it typing, typed or delivered to any receiver freezes
+it, and a correction is a new turn; a queued send and a send review did
+not make leave it editable (AD-11, AD-17)."
+  (seq-some (lambda (send)
+              (and (scholia-db-send-review-p send)
+                   (or (scholia-db-send-typing send)
+                       (scholia-db-send-typed send)
+                       (scholia-db-send-delivered send))))
+            (scholia-db-annotation-sends turn)))
+
+(defun scholia-thread-refuse-read-only (turns)
+  "Signal a `user-error' when one of TURNS is `scholia-thread-read-only-p'."
+  (when (seq-some #'scholia-thread-read-only-p turns)
+    (user-error "A turn typed to an agent is read-only; add a new turn instead")))
+
+
 ;;;; Elision
 
 (defun scholia-thread-clip (text lines &optional hint)

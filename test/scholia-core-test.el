@@ -1022,6 +1022,99 @@ A reply keeps its place and its new text after a reload."
         (scholia-mode 1)
         (should (equal (funcall texts) '("the note" "first, revised" "second")))))))
 
+(defun scholia-core-test--add-send (id &rest fields)
+  "Record a send to claude made of FIELDS on the stored annotation ID."
+  (scholia-db-add-send-batch
+   (scholia-session-file) (list id)
+   (apply #'scholia-db-make-send :kind 'agent :target "claude" fields)))
+
+(defun scholia-core-test--reply-id (text)
+  "Return the id of the reply of the first chain whose note is TEXT."
+  (let ((chain (car (scholia-buffer-chains))))
+    (scholia-db-annotation-id
+     (cdr (seq-find (lambda (entry)
+                      (equal (scholia-db-annotation-text (cdr entry)) text))
+                    (alist-get (overlay-get (car chain) 'scholia--chain-id)
+                               scholia--replies))))))
+
+(defmacro scholia-core-test--refuses (&rest body)
+  "Assert BODY signals a `user-error' pointing to a new turn."
+  (declare (indent 0) (debug body))
+  `(should (string-match-p
+            "new turn"
+            (cadr (should-error (progn ,@body) :type 'user-error)))))
+
+(ert-deftest scholia-core-typed-turns-refuse-edit-and-delete ()
+  "A root or reply with a review send typing or typed is read-only (AD-11).
+The root's sends are read from the store; a queued turn stays editable."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "typed")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (scholia-mode 1)
+      (goto-char 1)
+      (scholia-annotate "the note")
+      (let* ((chain (scholia-core--select-chain))
+             (root (scholia-core--chain-id chain))
+             (file (buffer-file-name buffer)))
+        (scholia-reply-to "typed reply" root)
+        (scholia-reply-to "queued reply" root)
+        (scholia-save-annotations)
+        (let ((typed (scholia-core-test--reply-id "typed reply"))
+              (queued (scholia-core-test--reply-id "queued reply")))
+          (scholia-core-test--add-send root :queued "Q" :typing "T")
+          (scholia-core-test--add-send typed :queued "Q" :typing "T" :typed "T")
+          (scholia-core-test--add-send queued :queued "Q")
+          (scholia-core-test--refuses (scholia-edit-annotation "changed"))
+          (scholia-core-test--refuses (scholia-set-chain-text chain "changed"))
+          (scholia-core-test--refuses (scholia-edit-annotation "changed" typed))
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (_prompt candidates &rest _) (car (car candidates)))))
+            (scholia-core-test--refuses (scholia-delete-annotation)))
+          (scholia-core-test--refuses (scholia-core--delete-reply chain typed))
+          (should (equal (scholia-core-test--chain-text chain) "the note"))
+          (should (scholia-buffer-chains))
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored (scholia-session-file) file))
+                         '("queued reply" "the note" "typed reply")))
+          (scholia-edit-annotation "queued, revised" queued)
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored (scholia-session-file) file))
+                         '("queued, revised" "the note" "typed reply")))
+          (scholia-core--delete-reply chain queued)
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored (scholia-session-file) file))
+                         '("the note" "typed reply"))))))))
+
+(ert-deftest scholia-core-legacy-sent-turns-stay-editable ()
+  "A turn whose only sends review did not make edits and deletes as before."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "legacy")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (scholia-mode 1)
+      (goto-char 1)
+      (scholia-annotate "the note")
+      (let* ((chain (scholia-core--select-chain))
+             (root (scholia-core--chain-id chain))
+             (file (buffer-file-name buffer)))
+        (scholia-reply-to "sent reply" root)
+        (scholia-save-annotations)
+        (let ((reply (scholia-core-test--reply-id "sent reply")))
+          (scholia-core-test--add-send root)
+          (scholia-core-test--add-send reply)
+          (scholia-edit-annotation "changed")
+          (scholia-edit-annotation "reply, revised" reply)
+          (should (equal (scholia-core-test--chain-text chain) "changed"))
+          (scholia-core--delete-reply chain reply)
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored (scholia-session-file) file))
+                         '("the note")))
+          (cl-letf (((symbol-function 'completing-read)
+                     (lambda (&rest _) (error "Asked"))))
+            (scholia-delete-annotation))
+          (should-not (scholia-buffer-chains)))))))
+
 ;;;; Display
 
 (ert-deftest scholia-core-hidden-annotations-stay-attached ()

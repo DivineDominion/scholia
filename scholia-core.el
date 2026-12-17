@@ -887,12 +887,14 @@ place over the fields only the store holds, such as its sends."
   "Delete the selected annotation at point and the note drawn for it.
 Once the annotation has replies, which of them goes is asked for as
 `scholia-reply-to' asks what it answers: the annotation itself, or one
-reply with the replies under it."
+reply with the replies under it.  A turn typed to an agent among them
+refuses the deletion (AD-11)."
   (interactive)
   (if-let* ((chain (scholia-core--select-chain)))
       (let ((target (scholia-core--read-in-thread chain "Delete: ")))
         (if (equal target (scholia-core--chain-id chain))
             (progn
+              (scholia-core--refuse-sent chain)
               (scholia-render-forget (overlay-get (car chain) 'scholia--chain-id))
               (mapc #'delete-overlay chain))
           (scholia-core--delete-reply chain target)))
@@ -923,7 +925,8 @@ has replies; without replies, or with TEXT from Lisp, it is the
 annotation.  Without TEXT, use `scholia-annotation-editor' with the
 existing text as initial input.  Preserve owner, bounds, identity,
 colour and replies.  The inline editor stores the change after removing
-its temporary field."
+its temporary field.  A turn typed to an agent is refused before
+anything is read: a correction is a new turn (AD-11)."
   (interactive)
   (if-let* ((chain (scholia-core--select-chain)))
       (let* ((root (scholia-core--chain-id chain))
@@ -934,19 +937,20 @@ its temporary field."
                                   (equal (scholia-db-annotation-id annotation) target))
                                 (mapcar #'cdr (alist-get (overlay-get (car chain)
                                                                       'scholia--chain-id)
-                                                         scholia--replies)))))
-             (note (or text
-                       (scholia-core--read-over
-                        chain (and reply (scholia-db-annotation-text reply))))))
-        (cond
-         ((string-empty-p note)
-          (scholia-core--report "Annotation text is empty"))
-         (reply
-          (scholia-core--edit-reply chain target note))
-         (t
-          (scholia-set-chain-text chain note)
-          (when (and (not text) (eq scholia-annotation-editor 'inline))
-            (scholia-save-annotations)))))
+                                                         scholia--replies))))))
+        (scholia-core--refuse-sent chain (list target))
+        (let ((note (or text
+                        (scholia-core--read-over
+                         chain (and reply (scholia-db-annotation-text reply))))))
+          (cond
+           ((string-empty-p note)
+            (scholia-core--report "Annotation text is empty"))
+           (reply
+            (scholia-core--edit-reply chain target note))
+           (t
+            (scholia-set-chain-text chain note)
+            (when (and (not text) (eq scholia-annotation-editor 'inline))
+              (scholia-save-annotations))))))
     (scholia-core--report "No annotation at point")))
 
 (defun scholia-core--read-in-thread (chain prompt)
@@ -996,11 +1000,28 @@ answer is a cons of the ids taken out and the replies left."
         (scholia-locate-location-source-id
          (scholia-locate-source 'capture (overlay-start (car chain))))))
 
+(defun scholia-core--refuse-sent (chain &optional ids)
+  "Signal a `user-error' when a turn of CHAIN's thread IDS names is sent.
+IDS default to CHAIN's annotation.  Each turn is judged by what the
+store holds of it as well, since a root's sends are kept there alone
+\(AD-11)."
+  (let* ((ids (or ids (list (scholia-core--chain-id chain))))
+         (record (scholia-core--chain-record chain))
+         (stored (and (cdr record) (scholia-db-record (car record) (cdr record)))))
+    (scholia-thread-refuse-read-only
+     (seq-filter (lambda (turn) (member (scholia-db-annotation-id turn) ids))
+                 (append (scholia-db-record-annotations stored)
+                         (mapcar #'cdr (alist-get (overlay-get (car chain)
+                                                               'scholia--chain-id)
+                                                  scholia--replies)))))))
+
 (defun scholia-core--delete-reply (chain id)
-  "Delete the reply ID under CHAIN, and the replies under it, from its session."
+  "Delete the reply ID under CHAIN, and the replies under it, from its session.
+A sent turn among them refuses the deletion (AD-11)."
   (let* ((key (overlay-get (car chain) 'scholia--chain-id))
          (removal (scholia-core--thread-remove (alist-get key scholia--replies) id))
          (record (scholia-core--chain-record chain)))
+    (scholia-core--refuse-sent chain (car removal))
     (dolist (removed (car removal))
       (scholia-db-remove-annotation (car record) (cdr record) removed))
     (setf (alist-get key scholia--replies) (cdr removal))

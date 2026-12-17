@@ -1052,7 +1052,9 @@ A sent turn among them refuses the deletion (AD-11)."
 
 (defun scholia-core--edit-reply (chain id text)
   "Make TEXT what the reply ID under CHAIN says, in the buffer and its session.
-The reply keeps its place in the thread and in its record."
+The reply keeps its place in the thread and in its record.  A reply
+sent by the time TEXT is written refuses it (AD-11)."
+  (scholia-core--refuse-sent chain (list id))
   (let* ((key (overlay-get (car chain) 'scholia--chain-id))
          (record (scholia-core--chain-record chain))
          (stored (scholia-db-record (car record) (cdr record)))

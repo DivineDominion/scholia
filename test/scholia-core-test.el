@@ -1141,6 +1141,32 @@ The root's sends are read from the store; a queued turn stays editable."
                         (scholia-core-test--stored (scholia-session-file) file))
                        '("deep" "first" "the note")))))))
 
+(ert-deftest scholia-core-reply-typed-while-its-edit-is-read-is-kept ()
+  "A reply typed while its new text is read refuses the write (AD-11)."
+  (scholia-test-with-session-directory
+    (scholia-test-with-temp-file-buffer buffer scholia-core-test--source
+      (setq-local scholia-session "typed-meanwhile")
+      (setq-local scholia-project-root-function (lambda () nil))
+      (scholia-mode 1)
+      (goto-char 1)
+      (scholia-annotate "the note")
+      (let* ((chain (scholia-core--select-chain))
+             (file (buffer-file-name buffer)))
+        (scholia-reply-to "reply" (scholia-core--chain-id chain))
+        (scholia-save-annotations)
+        (let ((reply (scholia-core-test--reply-id "reply")))
+          (cl-letf (((symbol-function 'scholia-core--read-over)
+                     (lambda (&rest _)
+                       (scholia-core-test--add-send reply :queued "Q" :typing "T")
+                       "changed"))
+                    ((symbol-function 'completing-read)
+                     (lambda (_prompt candidates &rest _) (car (cadr candidates)))))
+            (scholia-core-test--refuses (scholia-edit-annotation)))
+          (should (equal (scholia-core-test--texts
+                          (scholia-core-test--stored (scholia-session-file) file))
+                         '("reply" "the note")))
+          (should (equal (scholia-core-test--reply-id "reply") reply)))))))
+
 (ert-deftest scholia-core-replies-stay-with-the-thread-they-answer ()
   "A nested reply in one thread is never cached under another thread."
   (scholia-test-with-session-directory

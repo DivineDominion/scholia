@@ -546,16 +546,41 @@ transaction open on.  `BEGIN' is issued as a statement for the reason
   "Return the value STORE's session table holds under KEY, or nil.
 KEY is a string naming a row beside the `header' row, which
 `scholia-store-session' reads; a review binding is one such row (TR-5)."
-  (ignore store key)
-  (error "Not implemented"))
+  (let ((row (car (sqlite-select (scholia-store--connection store)
+                                 "SELECT value FROM session WHERE key = ?"
+                                 (list key)))))
+    (and row (scholia-store--parse (car row)))))
 
 (defun scholia-store-put-session-value (store key value)
   "Store VALUE under KEY in STORE's session table, or remove KEY for nil.
 KEY is a string naming a row beside the `header' row, which
 `scholia-store-put-session' writes; every other row is left as it
-stands (TR-5)."
-  (ignore store key value)
-  (error "Not implemented"))
+stands (TR-5).  KEY `header' signals `args-out-of-range'."
+  (when (equal key "header")
+    (signal 'args-out-of-range (list key)))
+  (if value
+      (sqlite-execute (scholia-store--connection store)
+                      "REPLACE INTO session VALUES (?, ?)"
+                      (list key (scholia-store--print value)))
+    (sqlite-execute (scholia-store--connection store)
+                    "DELETE FROM session WHERE key = ?"
+                    (list key))))
+
+(defun scholia-store-session-values (store)
+  "Return the rows STORE's session table holds beside the header.
+The value is an alist of each key and its value, oldest row first."
+  (mapcar (lambda (row) (cons (car row) (scholia-store--parse (cadr row))))
+          (sqlite-select (scholia-store--connection store)
+                         "SELECT key, value FROM session \
+WHERE key <> 'header' ORDER BY rowid")))
+
+(defun scholia-store-fold-session-values (store values)
+  "Put each key and value of the alist VALUES STORE holds no value under.
+A key STORE already holds keeps its value, so a session a database is
+folded into keeps its own binding."
+  (pcase-dolist (`(,key . ,value) values)
+    (unless (scholia-store-session-value store key)
+      (scholia-store-put-session-value store key value))))
 
 (defun scholia-store-files (store)
   "Return the files STORE carries a record for, oldest row first."
@@ -623,11 +648,15 @@ order records and annotations come back in."
       (scholia-store-add-annotation store file annotation))))
 
 (defun scholia-store-read (store)
-  "Return everything STORE carries, as the plist a session travels as."
-  (list :scholia scholia-store-format-version
-        :records (mapcar (lambda (file) (scholia-store-record store file))
-                         (scholia-store-files store))
-        :session (scholia-store-session store)))
+  "Return everything STORE carries, as the plist a session travels as.
+The session-table rows beside the header travel under `:values', which a
+session holding none leaves out."
+  (let ((values (scholia-store-session-values store)))
+    (append (list :scholia scholia-store-format-version
+                  :records (mapcar (lambda (file) (scholia-store-record store file))
+                                   (scholia-store-files store))
+                  :session (scholia-store-session store))
+            (and values (list :values values)))))
 
 (defun scholia-store--fold-header (stored header)
   "Return HEADER folded into STORED field by field.
@@ -645,9 +674,9 @@ had no way to know."
 
 (defun scholia-store--fold (store db)
   "Fold DB into STORE, keeping everything STORE already carries.
-The header is folded key by key, a record lands whole only where STORE
-has none for its file, and where it has one the annotations DB carries
-that are not in it by id are appended.
+The header and the session values are folded key by key, a record
+lands whole only where STORE has none for its file, and where it has one
+the annotations DB carries that are not in it by id are appended.
 
 A migration is not the only writer at the path it lands on: the Emacs
 that did not migrate is writing there meanwhile, with nothing to say
@@ -659,6 +688,7 @@ session's project and description went with the fold that found it."
          (folded (scholia-store--fold-header stored (plist-get db :session))))
     (unless (equal folded stored)
       (scholia-store-put-session store folded)))
+  (scholia-store-fold-session-values store (plist-get db :values))
   (dolist (record (plist-get db :records))
     (let* ((file (plist-get record :file))
            (stored (scholia-store-record store file)))

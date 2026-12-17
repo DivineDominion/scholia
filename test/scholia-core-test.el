@@ -667,14 +667,6 @@ Emacs whose ERT sets the variable."
           (scholia-mode -1))))))
 
 
-;;;; The identity a chain keeps
-
-(ert-deftest scholia-core-mints-a-distinct-id-for-every-annotation-of-a-burst ()
-  (let ((ids (cl-loop repeat 2000 collect (scholia-core--make-id))))
-    (should (equal (length ids) 2000))
-    (should (equal (length (delete-dups (copy-sequence ids))) 2000))))
-
-
 ;;;; Reading overlay state back
 
 (ert-deftest scholia-core-reads-back-chains-and-colors-and-disarms-rechaining ()

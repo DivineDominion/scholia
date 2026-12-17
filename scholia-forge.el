@@ -411,7 +411,7 @@ A review thread on GitHub is flat: every reply answers its first comment."
 FIELDS are further keys and values the draft carries."
   (let ((viewer (scholia-forge--get :viewer)))
     (apply #'scholia-db--with-fields
-           (scholia-db-make-annotation (scholia-core--make-id) text
+           (scholia-db-make-annotation (scholia-db-make-id) text
                                        nil nil nil nil nil reply-to)
            :author (scholia-forge--byline viewer nil)
            :login viewer

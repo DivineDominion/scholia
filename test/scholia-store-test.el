@@ -943,5 +943,40 @@ the caller as that same type error instead of as a format error."
                           :type 'scholia-db-format-error))
         (makunbound sentinel)))))
 
+
+;;;; Session values
+
+(ert-deftest scholia-store-session-values-are-rows-beside-the-header ()
+  (scholia-test-with-session-directory
+    (let ((session (scholia-store-test--session-file "values")))
+      (scholia-db-create-session session)
+      (let ((store (scholia-store-open session)))
+        (unwind-protect
+            (let ((header (scholia-store-session store)))
+              (scholia-store-with-transaction store
+                (scholia-store-put-session-value store "review-agent" "claude")
+                (scholia-store-put-session-value store "count" 3))
+              (should (equal (scholia-store-session-value store "review-agent")
+                             "claude"))
+              (should (equal (scholia-store-session-value store "count") 3))
+              (should-not (scholia-store-session-value store "absent"))
+              (should (equal (scholia-store-session store) header))
+              (should (equal (plist-get (scholia-store-read store) :values)
+                             '(("review-agent" . "claude") ("count" . 3))))
+              (scholia-store-with-transaction store
+                (scholia-store-put-session-value store "count" nil))
+              (should-not (scholia-store-session-value store "count"))
+              (should (equal (plist-get (scholia-store-read store) :values)
+                             '(("review-agent" . "claude"))))
+              (should-error (scholia-store-put-session-value store "header" nil))
+              (should (equal (scholia-store-session store) header)))
+          (scholia-store-close store))))))
+
+(ert-deftest scholia-store-a-session-holding-no-values-reads-as-before ()
+  (scholia-test-with-session-directory
+    (let ((session (scholia-store-test--session-file "plain")))
+      (scholia-db-create-session session)
+      (should-not (plist-member (scholia-db-interchange session) :values)))))
+
 (provide 'scholia-store-test)
 ;;; scholia-store-test.el ends here

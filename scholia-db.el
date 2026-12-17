@@ -145,15 +145,22 @@ stay where they are."
 (defun scholia-db-session-value (session-file key)
   "Return the value the session in SESSION-FILE holds under KEY, or nil.
 KEY is a string naming a session-table row beside the header (TR-5)."
-  (ignore session-file key)
-  (error "Not implemented"))
+  (scholia-db--reading session-file
+                       (lambda (store) (scholia-store-session-value store key))))
 
 (defun scholia-db-set-session-value (session-file key value)
   "Store VALUE under KEY in the session in SESSION-FILE, nil removing KEY.
 KEY is a string naming a session-table row beside the header; the header
-and every record are left as they stand, in one transaction (TR-5)."
-  (ignore session-file key value)
-  (error "Not implemented"))
+and every record are left as they stand, in one transaction (TR-5).  A
+SESSION-FILE holding no session yet is given a header for a VALUE, and
+left unmade for nil.  Return VALUE."
+  (when (or value (scholia-db--present-p session-file))
+    (scholia-db--writing
+     session-file
+     (lambda (store)
+       (scholia-db--publish store session-file)
+       (scholia-store-put-session-value store key value))))
+  value)
 
 (defconst scholia-db-review-agent-key "review-agent"
   "The session-table key a review binding is stored under.
@@ -162,8 +169,7 @@ Its value is the herdr agent name the session is bound to (AD-22).")
 (defun scholia-db-session-review-agent (session-file)
   "Return the herdr agent the session in SESSION-FILE is bound to, or nil.
 A session holding none is unbound and sends as it always has (AD-16)."
-  (ignore session-file)
-  (error "Not implemented"))
+  (scholia-db-session-value session-file scholia-db-review-agent-key))
 
 
 ;;;; Records
@@ -238,6 +244,26 @@ taken and `scholia-session-switch' opens all at once."
                        (scholia-db-record-annotations record))
            (scholia-db-record-checksum record))))))))
 
+(defun scholia-db--add (store session-file file annotation)
+  "Append ANNOTATION to the record FILE keys in STORE, on SESSION-FILE.
+The session is given a header and FILE a record where they have none."
+  (scholia-db--publish store session-file)
+  (unless (scholia-store-record store file)
+    (scholia-store-put-record store (scholia-db-make-record file nil nil)))
+  (scholia-store-add-annotation store file annotation))
+
+(defun scholia-db--locate (store predicate)
+  "Return the record of STORE holding an annotation PREDICATE accepts.
+The value is the record consed onto the first such annotation, whatever
+file it is filed under, or nil."
+  (seq-some (lambda (file)
+              (let ((record (scholia-store-record store file)))
+                (when-let* ((annotation (seq-find
+                                         predicate
+                                         (scholia-db-record-annotations record))))
+                  (cons record annotation))))
+            (scholia-store-files store)))
+
 (defun scholia-db-add-reply (session-file file reply)
   "Append REPLY to the record FILE keys in SESSION-FILE.
 One annotation is added to one record: every other annotation of that
@@ -246,19 +272,19 @@ makes into the session Emacs has open therefore cannot be reverted by the
 save Emacs is about to make, nor revert it."
   (scholia-db--writing
    session-file
-   (lambda (store)
-     (scholia-db--publish store session-file)
-     (unless (scholia-store-record store file)
-       (scholia-store-put-record store (scholia-db-make-record file nil nil)))
-     (scholia-store-add-annotation store file reply))))
+   (lambda (store) (scholia-db--add store session-file file reply))))
 
 (defun scholia-db-add-reply-with-send (session-file file reply send)
   "Append REPLY carrying SEND to the record FILE keys in SESSION-FILE.
 The turn and its `:queued' send are one transaction, so a reply is never
 stored without the send that types it, nor queued without being stored
 \(FR-7, AD-3).  Return REPLY as stored."
-  (ignore session-file file reply send)
-  (error "Not implemented"))
+  (let ((stored (scholia-db-annotation-add-send
+                 reply (scholia-db--identified-send send))))
+    (scholia-db--writing
+     session-file
+     (lambda (store) (scholia-db--add store session-file file stored)))
+    stored))
 
 (defun scholia-db-add-agent-turn (session-file file turn)
   "Append the agent TURN to the record FILE keys in SESSION-FILE, once.
@@ -266,15 +292,72 @@ TURN carries the fields `scholia-db-annotation-set-agent' gives it.  When
 SESSION-FILE already holds a turn of TURN's session id and prompt id,
 nothing is written and that turn comes back; otherwise TURN is stored
 and returned.  The lookup and the write are one transaction (FR-10,
-AD-4)."
-  (ignore session-file file turn)
-  (error "Not implemented"))
+AD-4).  A TURN lacking either id is stored without a lookup."
+  (let ((session-id (scholia-db-annotation-session-id turn))
+        (prompt-id (scholia-db-annotation-prompt-id turn)))
+    (scholia-db--writing
+     session-file
+     (lambda (store)
+       (or (and session-id prompt-id
+                (cdr (scholia-db--locate
+                      store
+                      (lambda (annotation)
+                        (and (equal (scholia-db-annotation-session-id annotation)
+                                    session-id)
+                             (equal (scholia-db-annotation-prompt-id annotation)
+                                    prompt-id))))))
+           (progn (scholia-db--add store session-file file turn)
+                  turn))))))
+
+(defconst scholia-db--gregorian-offset #x01b21dd213814000
+  "Hundreds of nanoseconds between 1582-10-15 and the Unix epoch.
+RFC 9562 counts a version 1 timestamp from the Gregorian reform, which
+`time-convert' does not know about.")
 
 (defun scholia-db-make-id ()
   "Return an id no other annotation of any session carries.
 It is the version 1 UUID a chain is given, minted for a turn written
-outside a buffer, such as an agent's reply or root (FR-2, FR-3)."
-  (error "Not implemented"))
+outside a buffer, such as an agent's reply or root (FR-2, FR-3), and for
+a send (AD-18).  RFC 9562 defines it: a timestamp of hundreds of
+nanoseconds, a random clock sequence and a random node with the
+multicast bit set, which the RFC reserves for nodes that are not a
+hardware address.  A first save mints a whole session's worth of ids
+under one reading of the clock, so the random part alone has to keep
+them apart."
+  (let ((now (+ (car (time-convert nil 10000000))
+                scholia-db--gregorian-offset))
+        (node (logior (ash 1 40) (random (ash 1 40)))))
+    (format "%08x-%04x-%04x-%04x-%012x"
+            (logand #xffffffff now)
+            (logand #xffff (ash now -32))
+            (logior #x1000 (logand #x0fff (ash now -48)))
+            (logior #x8000 (random #x4000))
+            node)))
+
+(defun scholia-db--whole-lines (file start-line end-line text)
+  "Return a root carrying TEXT over lines START-LINE to END-LINE of FILE.
+The text is the one a buffer visiting FILE holds, whose positions the
+record is kept in, else FILE's on disk.  Lines outside it signal
+`args-out-of-range'."
+  (let ((visiting (find-buffer-visiting file)))
+    (with-temp-buffer
+      (if visiting
+          (insert (with-current-buffer visiting
+                    (save-restriction
+                      (widen)
+                      (buffer-substring-no-properties (point-min) (point-max)))))
+        (insert-file-contents file))
+      (unless (<= 1 start-line end-line (count-lines (point-min) (point-max)))
+        (signal 'args-out-of-range (list file start-line end-line)))
+      (goto-char (point-min))
+      (forward-line (1- start-line))
+      (let ((beg (point)))
+        (forward-line (- end-line start-line))
+        (let ((end (line-end-position)))
+          (scholia-db--snapshot
+           (scholia-db-make-annotation
+            (scholia-db-make-id) text beg end
+            (buffer-substring-no-properties beg end))))))))
 
 (defun scholia-db-add-root (session-file file start-line end-line text
                                          &rest fields)
@@ -284,8 +367,13 @@ agent author fields and `:review-agent' among them.  The root covers the
 whole lines, takes its source context from FILE's text and a fresh id
 from `scholia-db-make-id', and is one annotation added to one record in
 one transaction.  Return the stored root (FR-3, AD-20)."
-  (ignore session-file file start-line end-line text fields)
-  (error "Not implemented"))
+  (let ((root (apply #'scholia-db--with-fields
+                     (scholia-db--whole-lines file start-line end-line text)
+                     fields)))
+    (scholia-db--writing
+     session-file
+     (lambda (store) (scholia-db--add store session-file file root)))
+    root))
 
 
 ;;;; Entries
@@ -383,46 +471,47 @@ covers no text, so it passes nil for BEG, END and ANNOTATED-TEXT."
 (defun scholia-db-annotation-author-kind (annotation)
   "Return the kind of author ANNOTATION has, `user' or `agent'.
 An annotation carrying no `:author-kind' is the user's (AD-10)."
-  (ignore annotation)
-  (error "Not implemented"))
+  (or (plist-get annotation :author-kind) 'user))
 
 (defun scholia-db-annotation-agent (annotation)
   "Return the herdr agent name that wrote ANNOTATION, or nil for a user turn."
-  (ignore annotation)
-  (error "Not implemented"))
+  (plist-get annotation :agent))
 
 (defun scholia-db-annotation-session-id (annotation)
   "Return the receiver session ANNOTATION was written from, or nil.
 That is the harness `session_id' of the agent turn (FR-2, FR-10)."
-  (ignore annotation)
-  (error "Not implemented"))
+  (plist-get annotation :session-id))
 
 (defun scholia-db-annotation-prompt-id (annotation)
   "Return the prompt whose `Stop' ANNOTATION was ingested from, or nil.
 With the session id it keys the agent turn, so one prompt adds at most
 one turn (AD-4)."
-  (ignore annotation)
-  (error "Not implemented"))
+  (plist-get annotation :prompt-id))
 
 (defun scholia-db-annotation-review-agent (annotation)
   "Return the herdr agent the thread ANNOTATION heads is bound to, or nil.
 Only a root carries one, and it overrides the session's review binding
 for typing, `--mine', the `SessionStart' listing and the popup (AD-20)."
-  (ignore annotation)
-  (error "Not implemented"))
+  (plist-get annotation :review-agent))
 
 (defun scholia-db-annotation-set-agent (annotation agent session-id
                                                    &optional prompt-id)
   "Return ANNOTATION written by AGENT from the receiver session SESSION-ID.
 It carries `:author-kind' `agent', AGENT, SESSION-ID and PROMPT-ID, the
-prompt it was ingested from when it was (FR-2, FR-10, AD-4)."
-  (ignore annotation agent session-id prompt-id)
-  (error "Not implemented"))
+prompt it was ingested from when it was (FR-2, FR-10, AD-4).  AGENT is
+its `:author' too where ANNOTATION records none, so every rendering
+names who wrote it."
+  (scholia-db--with-fields annotation
+                           :author (or (scholia-db-annotation-author annotation)
+                                       agent)
+                           :author-kind 'agent
+                           :agent agent
+                           :session-id session-id
+                           :prompt-id prompt-id))
 
 (defun scholia-db-annotation-set-review-agent (annotation agent)
   "Return the root ANNOTATION bound to the herdr agent AGENT (AD-20)."
-  (ignore annotation agent)
-  (error "Not implemented"))
+  (scholia-db--with-fields annotation :review-agent agent))
 
 (defun scholia-db-annotation-revision (annotation)
   "Return the revision ANNOTATION describes, or nil for the working tree."
@@ -493,9 +582,17 @@ with that record.")
   "Return the moment this is called, as an ISO-8601 string."
   (format-time-string "%FT%T%z"))
 
+(defun scholia-db--identified-send (send)
+  "Return SEND carrying a `:send-id', a fresh one where it has none (AD-18)."
+  (if (plist-get send :send-id)
+      send
+    (scholia-db--with-fields send :send-id (scholia-db-make-id))))
+
 (defun scholia-db-make-send (&rest fields)
-  "Return a send record carrying FIELDS, stamped with the moment it is made."
-  (scholia-db--with-fields fields :at (scholia-db--timestamp)))
+  "Return a send record carrying FIELDS, stamped with the moment it is made.
+FIELDS naming no `:send-id' are given a fresh one (AD-18)."
+  (scholia-db--identified-send
+   (scholia-db--with-fields fields :at (scholia-db--timestamp))))
 
 (defun scholia-db-send-at (send)
   "Return when SEND was made."
@@ -527,58 +624,49 @@ with that record.")
 
 (defun scholia-db-send-id (send)
   "Return the id SEND is merged and updated by (AD-18)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :send-id))
 
 (defun scholia-db-send-queued (send)
   "Return when review queued SEND, or nil for a send review did not make.
 A send review makes is written `:queued' before anything is typed
 \(AD-3)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :queued))
 
 (defun scholia-db-send-typing (send)
   "Return when typing SEND to its receiver session began, or nil (AD-3)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :typing))
 
 (defun scholia-db-send-typed (send)
   "Return when SEND finished typing into its receiver session, or nil."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :typed))
 
 (defun scholia-db-send-delivered (send)
   "Return when the receiver's transcript was found holding SEND, or nil.
 The transcript holds the turn's header in a user prompt record (AD-1,
 AD-19)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :delivered))
 
 (defun scholia-db-send-agent (send)
   "Return the herdr agent name SEND is typed to, or nil (AD-22)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :agent))
 
 (defun scholia-db-send-session-id (send)
   "Return the receiver session SEND was typed into, or nil.
 The `:typing' mark records it, so an unconfirmed turn names the session
 to rescan (AD-23)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :session-id))
 
 (defun scholia-db-send-transcript (send)
   "Return the transcript of the receiver session SEND was typed into, or nil.
 The `:typing' mark records it beside the session id (AD-23)."
-  (ignore send)
-  (error "Not implemented"))
+  (plist-get send :transcript))
 
 (defun scholia-db-send-review-p (send)
   "Return non-nil when review made SEND, which it marks `:queued'.
 Any other send counts as delivered for delivery alone: it is never
 retyped or scanned, never makes its turn read-only and never counts
 toward a review state (AD-17)."
-  (ignore send)
-  (error "Not implemented"))
+  (and (scholia-db-send-queued send) t))
 
 (defun scholia-db-update-send (session-file id send-id &rest fields)
   "Merge FIELDS into the send SEND-ID of the annotation ID in SESSION-FILE.
@@ -587,8 +675,38 @@ merged field by field and monotonically: a `:typing', `:typed' or
 `:delivered' the send holds is never taken back (AD-18).  The read and
 the write are one transaction.  Return the updated send, or nil when
 SESSION-FILE holds no such send."
-  (ignore session-file id send-id fields)
-  (error "Not implemented"))
+  (when (scholia-db--present-p session-file)
+    (scholia-db--writing
+     session-file
+     (lambda (store)
+       (pcase-let* ((`(,record . ,annotation)
+                     (scholia-db--locate
+                      store
+                      (lambda (annotation)
+                        (equal (scholia-db-annotation-id annotation) id))))
+                    (sends (scholia-db-annotation-sends annotation))
+                    (send (seq-find (lambda (send)
+                                      (equal (scholia-db-send-id send) send-id))
+                                    sends)))
+         (when send
+           (let ((updated (scholia-db--merge-send send fields)))
+             (scholia-store-put-record
+              store
+              (scholia-db-make-record
+               (scholia-db-record-file record)
+               (mapcar (lambda (candidate)
+                         (if (eq candidate annotation)
+                             (scholia-db--with-fields
+                              annotation
+                              :sends (mapcar (lambda (candidate)
+                                               (if (eq candidate send)
+                                                   updated
+                                                 candidate))
+                                             sends))
+                           candidate))
+                       (scholia-db-record-annotations record))
+               (scholia-db-record-checksum record)))
+             updated)))))))
 
 (defun scholia-db-annotation-sends (annotation)
   "Return the sends ANNOTATION was part of, oldest first."
@@ -628,11 +746,13 @@ SENDER is called once and with no arguments.  If it returns, PERSIST is
 called with the updated annotations and SEND before `scholia-send-functions'
 observes them.  Persistence runs with keyboard quit deferred until its
 metadata is durable.  Ordinary observer errors are reported; keyboard quit
-and sender or persistence failures reach the caller."
+and sender or persistence failures reach the caller.  A SEND carrying no
+`:send-id' is given one, the same on every annotation (AD-18)."
   (funcall sender)
-  (let ((sent (mapcar (lambda (annotation)
-                        (scholia-db-annotation-add-send annotation send))
-                      annotations)))
+  (let* ((send (scholia-db--identified-send send))
+         (sent (mapcar (lambda (annotation)
+                         (scholia-db-annotation-add-send annotation send))
+                       annotations)))
     (when persist
       (let ((inhibit-quit t))
         (funcall persist sent send)))
@@ -708,11 +828,48 @@ untouched."
                                (line-end-position))
                           bol)))))))
 
+(defconst scholia-db--monotonic-send-fields '(:typing :typed :delivered)
+  "The send fields that, once a send holds them, are never taken back.")
+
+(defun scholia-db--merge-send (send fields)
+  "Return SEND with the key and value pairs of FIELDS merged in.
+A value FIELDS gives replaces SEND's, except that nil takes nothing away
+and a field of `scholia-db--monotonic-send-fields' SEND already holds
+stays as it is (AD-18)."
+  (let ((merged (copy-sequence send)))
+    (while fields
+      (let ((key (pop fields))
+            (value (pop fields)))
+        (unless (or (null value)
+                    (and (memq key scholia-db--monotonic-send-fields)
+                         (plist-get merged key)))
+          (setq merged (plist-put merged key value)))))
+    merged))
+
 (defun scholia-db--merge-sends (stored incoming)
-  "Return the sends of STORED with those of INCOMING it does not hold.
-A send is the one thing an annotation carries that its buffer cannot
-rebuild, so the history a save finds only ever grows (AD-3)."
-  (append stored (seq-remove (lambda (send) (member send stored)) incoming)))
+  "Return the sends of STORED with those of INCOMING merged in.
+A send carrying a `:send-id' merges into the send of that id by
+`scholia-db--merge-send', so a stale copy cannot take a state back, and
+is appended where none shares it (AD-18).  A send carrying none, as
+every send made before review did, is appended unless STORED holds an
+equal one.  A send is the one thing an annotation carries that its
+buffer cannot rebuild, so the history a save finds only ever grows
+\(AD-3)."
+  (let ((merged (copy-sequence stored)))
+    (dolist (send incoming)
+      (let* ((id (scholia-db-send-id send))
+             (same (and id (seq-find (lambda (candidate)
+                                       (equal (scholia-db-send-id candidate) id))
+                                     merged))))
+        (cond (same
+               (setq merged (mapcar (lambda (candidate)
+                                      (if (eq candidate same)
+                                          (scholia-db--merge-send same send)
+                                        candidate))
+                                    merged)))
+              ((or id (not (member send stored)))
+               (setq merged (append merged (list send)))))))
+    merged))
 
 (defun scholia-db--carry-forward (annotation stored)
   "Return ANNOTATION holding the fields only its entry in STORED has.
@@ -904,10 +1061,13 @@ not rebuild from it, and ADDITIVE preserves every stored annotation."
                                roots))))
                    stored))
          (carried (append ids (mapcar #'scholia-db-annotation-id replies)))
-         (unplaced (seq-remove
+         (unplaced (mapcar
                     (lambda (annotation)
-                      (member (scholia-db-annotation-id annotation) carried))
-                    preserve)))
+                      (scholia-db--carry-forward annotation stored))
+                    (seq-remove
+                     (lambda (annotation)
+                       (member (scholia-db-annotation-id annotation) carried))
+                     preserve))))
     (scholia-store-put-record
      store (scholia-db-make-record
             file (scholia-db--stamp-orphans
@@ -1092,18 +1252,37 @@ of a file no buffer visits passes `scholia-db-widen-over' instead."
           (push probe collapsed))))
     (nreverse collapsed)))
 
+(defun scholia-db--join (annotation guests)
+  "Return ANNOTATION joined with the annotation of its id among GUESTS.
+ANNOTATION's fields stand and the guest's fill the ones it lacks, and
+their sends are merged by `scholia-db--merge-sends', so an import
+neither drops a send state the guest reached nor takes one back."
+  (let ((guest (seq-find (lambda (candidate)
+                           (equal (scholia-db-annotation-id candidate)
+                                  (scholia-db-annotation-id annotation)))
+                         guests)))
+    (if guest
+        (scholia-db--with-fields
+         (apply #'scholia-db--with-fields guest annotation)
+         :sends (scholia-db--merge-sends (scholia-db-annotation-sends annotation)
+                                         (scholia-db-annotation-sends guest)))
+      annotation)))
+
 (defun scholia-db--merge-records (host guest)
   "Return the record HOST holding the annotations of record GUEST as well.
 Annotations GUEST shares with HOST by id are the same annotation and are
-taken once.  Annotations that share characters are one annotation the two
-sessions each hold their own of, so they are folded into one spanning
-both and carrying both notes."
+taken once, joined by `scholia-db--join'.  Annotations that share
+characters are one annotation the two sessions each hold their own of,
+so they are folded into one spanning both and carrying both notes."
   (let ((ids (mapcar #'scholia-db-annotation-id
-                     (scholia-db-record-annotations host))))
+                     (scholia-db-record-annotations host)))
+        (guests (scholia-db-record-annotations guest)))
     (scholia-db-make-record
      (scholia-db-record-file host)
      (scholia-db-remove-overlaps
-      (append (scholia-db-record-annotations host)
+      (append (mapcar (lambda (annotation)
+                        (scholia-db--join annotation guests))
+                      (scholia-db-record-annotations host))
               (seq-remove (lambda (annotation)
                             (member (scholia-db-annotation-id annotation) ids))
                           (scholia-db-record-annotations guest)))
@@ -1125,6 +1304,7 @@ visits and its next save is the only other thing that would reach it."
    session-file
    (lambda (store)
      (scholia-db--publish store session-file)
+     (scholia-store-fold-session-values store (plist-get db :values))
      (dolist (record (plist-get db :records))
        (let* ((file (scholia-db-record-file record))
               (host (scholia-store-record store file))

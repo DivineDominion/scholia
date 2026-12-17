@@ -155,6 +155,12 @@ Replies are drawn under the note, each set in by `scholia-render-reply-indent` c
 of depth. A reply loses `scholia-reply-tint-step` (0.35) of its colour's saturation per level, so a
 thread reads as one hue fading inwards.
 
+A thread is drawn as its glimpse: the annotation and the last reply, each cut to
+`scholia-thread-glimpse-lines` (8) lines with `… N more lines`, and every reply between them folded
+into `… N earlier replies`. A cut never falls inside a code fence; one still open at the last line is
+cut before it opens. Where `scholia-thread-status-function` gives a turn a review status, the turn
+opens with its glyph from `scholia-thread-status-glyphs`.
+
 A reply always goes to the session that owns the annotation, whatever the write target is. Exports,
 the dashboard and search show threads with the same nesting.
 

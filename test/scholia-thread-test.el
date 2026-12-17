@@ -271,5 +271,88 @@ A root's sends are read from the store, since a buffer's roots hold none."
       (should (equal (scholia-thread-select-send session entries)
                      (list (list "/tmp/a.el" fresh)))))))
 
+
+;;;; Elision
+
+(defun scholia-thread-test--lines (from to)
+  "Return the lines `line FROM' to `line TO' joined by newlines."
+  (mapconcat (lambda (index) (format "line %d" index))
+             (number-sequence from to) "\n"))
+
+(defun scholia-thread-test--fenced-root ()
+  "Return a 40-line note whose code fence spans lines 6 to 12."
+  (concat (scholia-thread-test--lines 1 5)
+          "\n```elisp\n"
+          (scholia-thread-test--lines 7 11)
+          "\n```\n"
+          (scholia-thread-test--lines 13 40)))
+
+(ert-deftest scholia-thread-clip-keeps-short-text-and-counts-what-it-cuts ()
+  (should (equal (scholia-thread-clip "one\ntwo\nthree" 3) "one\ntwo\nthree"))
+  (should (equal (scholia-thread-clip "one\ntwo\nthree" 2) "one\ntwo\n… 1 more line"))
+  (should (equal (scholia-thread-clip "one\ntwo\nthree\nfour" 2)
+                 "one\ntwo\n… 2 more lines"))
+  (should (equal (scholia-thread-clip "one\ntwo\nthree" 1 "C-c C-o")
+                 "one\n… 2 more lines: C-c C-o")))
+
+(ert-deftest scholia-thread-clip-never-cuts-inside-a-code-fence ()
+  "A fence still open at the cap is cut before it opens; a closed one stays."
+  (should (equal (scholia-thread-clip (scholia-thread-test--fenced-root) 8)
+                 (concat (scholia-thread-test--lines 1 5) "\n… 35 more lines")))
+  (should (equal (scholia-thread-clip (scholia-thread-test--fenced-root) 13)
+                 (concat (scholia-thread-test--lines 1 5)
+                         "\n```elisp\n" (scholia-thread-test--lines 7 11)
+                         "\n```\nline 13\n… 27 more lines")))
+  (should (equal (scholia-thread-clip "~~~\ncode\nmore\n~~~\nafter" 2)
+                 "… 5 more lines")))
+
+(ert-deftest scholia-thread-folded-names-the-turns-it-hides ()
+  (should (equal (scholia-thread-folded 1) "… 1 earlier reply"))
+  (should (equal (scholia-thread-folded 5) "… 5 earlier replies"))
+  (should (equal (scholia-thread-folded 2 "C-c C-o") "… 2 earlier replies: C-c C-o")))
+
+(ert-deftest scholia-thread-elide-keeps-the-root-and-the-last-turn ()
+  "AC-12: a fenced 40-line root and six replies."
+  (let* ((root (scholia-thread-test--annotation
+                "id-root" (scholia-thread-test--fenced-root)))
+         (replies (mapcar (lambda (index)
+                            (scholia-thread-test--reply
+                             (format "id-%d" index) (format "reply %d" index)
+                             "id-root"))
+                          (number-sequence 1 6)))
+         (glimpse (scholia-thread-elide (cons root replies) 8)))
+    (should (equal (scholia-db-annotation-text (plist-get glimpse :root))
+                   (concat (scholia-thread-test--lines 1 5) "\n… 35 more lines")))
+    (should (equal (scholia-db-annotation-id (plist-get glimpse :root)) "id-root"))
+    (should (= (plist-get glimpse :folded) 5))
+    (should (equal (scholia-db-annotation-id (plist-get glimpse :last)) "id-6"))
+    (should (equal (scholia-db-annotation-text (plist-get glimpse :last)) "reply 6"))
+    (should (equal (scholia-db-annotation-text root)
+                   (scholia-thread-test--fenced-root))))
+  (let ((glimpse (scholia-thread-elide
+                  (list (scholia-thread-test--annotation "id-a" "one\ntwo\nthree"))
+                  2)))
+    (should (equal (scholia-db-annotation-text (plist-get glimpse :root))
+                   "one\ntwo\n… 1 more line"))
+    (should-not (plist-get glimpse :last))
+    (should (= (plist-get glimpse :folded) 0))))
+
+(ert-deftest scholia-thread-status-glyph-draws-what-the-status-function-gives ()
+  (let ((turn (scholia-thread-test--annotation "id-a" "note")))
+    (let ((scholia-thread-status-function nil))
+      (should-not (scholia-thread-status-glyph "s" turn)))
+    (let ((scholia-thread-status-function (lambda (_session _turn) nil)))
+      (should-not (scholia-thread-status-glyph "s" turn)))
+    (let* ((seen nil)
+           (scholia-thread-status-function
+            (lambda (session turn)
+              (setq seen (list session (scholia-db-annotation-id turn)))
+              'queued)))
+      (should (equal (scholia-thread-status-glyph "s" turn)
+                     (alist-get 'queued scholia-thread-status-glyphs)))
+      (should (equal seen '("s" "id-a"))))
+    (dolist (status '(queued typing typed unconfirmed delivered working answered))
+      (should (stringp (alist-get status scholia-thread-status-glyphs))))))
+
 (provide 'scholia-thread-test)
 ;;; scholia-thread-test.el ends here

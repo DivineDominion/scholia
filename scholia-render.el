@@ -25,9 +25,20 @@
 (require 'scholia-color)
 (require 'scholia-db)
 (require 'scholia-edit)
+(require 'scholia-thread)
+
+(declare-function scholia-chain-thread "scholia-core" (chain))
 
 (defvar-local scholia-render--shown nil
   "Alist of chain ids and the panes showing their notes.")
+
+(defvar-local scholia-render-thread-views t
+  "Whether this buffer draws its notes as review thread views.
+On, a thread is drawn as its glimpse, the root and the last turn cut to
+`scholia-thread-glimpse-lines' with every turn between folded into one
+line, and each turn is marked with the glyph of its review status.  A
+buffer drawing threads of its own, as forge's diff buffers do, turns it
+off and is drawn every turn whole and unmarked.")
 
 
 ;;;; Finding a note
@@ -52,43 +63,93 @@ written rather than as more of it."
                                (concat glyph " "))
                              author))))
 
+(defun scholia-render--marker (chain)
+  "Return a function marking a turn's text of CHAIN with its status glyph.
+It is called with a turn and its text and returns the text, behind the
+glyph `scholia-thread-status-glyph' gives where there is one.  The
+session and the stored root are read only while a status function is
+set, so a buffer drawing no status reads nothing from the store."
+  (if-let* ((thread (and scholia-render-thread-views
+                         scholia-thread-status-function
+                         (scholia-chain-thread chain))))
+      (lambda (turn text)
+        (if-let* ((glyph (scholia-thread-status-glyph
+                          (plist-get thread :session)
+                          (if (eq turn 'root) (plist-get thread :root) turn))))
+            (concat glyph " " text)
+          text))
+    (lambda (_turn text) text)))
+
+(defun scholia-render--glimpse (text replies)
+  "Return what a thread's glimpse shows, or nil while it is drawn whole.
+TEXT is the root's note and REPLIES the replies under it as conses of
+their index, depth and annotation.  The value is a plist: `:text' the
+root's note clipped, `:replies' the replies shown, the last one clipped,
+and `:folded' the number folded away."
+  (when scholia-render-thread-views
+    (let ((glimpse (scholia-thread-elide
+                    (cons (list :text text) (mapcar #'cddr replies))
+                    scholia-thread-glimpse-lines)))
+      (list :text (scholia-db-annotation-text (plist-get glimpse :root))
+            :replies (when-let* ((last (plist-get glimpse :last)))
+                       (pcase-let ((`(,index ,depth . ,_) (car (last replies))))
+                         (list (cons index (cons depth last)))))
+            :folded (plist-get glimpse :folded)))))
+
 (defun scholia-render--panes (chain)
   "Return the panes showing CHAIN's note and each reply under it.
 A reply is set in by `scholia-render-reply-indent' columns per level,
 and each of them is followed by a pane naming its author while
-`scholia-annotation-authors' is on."
+`scholia-annotation-authors' is on.  While the thread is drawn as its
+glimpse, the replies between the note and the last one are folded into
+one line under the note, and each turn is marked with its status glyph."
   (let* ((head (car chain))
          (chain-id (overlay-get head 'scholia--chain-id))
-         (color (scholia-render-color (overlay-get head 'scholia--owner)
-                                      chain-id))
-         (revision (overlay-get head 'scholia-core--revision)))
+         (owner (overlay-get head 'scholia--owner))
+         (revision (overlay-get head 'scholia-core--revision))
+         (replies (seq-map-indexed (lambda (entry index) (cons index entry))
+                                   (alist-get chain-id scholia--replies)))
+         (mark (scholia-render--marker chain))
+         (glimpse (scholia-render--glimpse (overlay-get head 'scholia-annotation)
+                                           replies))
+         (folded (or (plist-get glimpse :folded) 0)))
     (delq nil
           (append
            (list (cera-pane :id chain-id :kind 'readonly :bracket nil
                             :max-width scholia-note-width
-                            :face (scholia-color-note-face color 0)
-                            :text (concat (overlay-get head 'scholia-annotation)
+                            :face (scholia-color-note-face
+                                   (scholia-render-color owner chain-id) 0)
+                            :text (concat (funcall mark 'root
+                                                   (if glimpse
+                                                       (plist-get glimpse :text)
+                                                     (overlay-get head 'scholia-annotation)))
                                           (and revision (format " [%s]" revision))))
                  (scholia-render--author-pane (cons chain-id 'author)
-                                              (get chain-id 'scholia-author) 0))
+                                              (get chain-id 'scholia-author) 0)
+                 (and (> folded 0)
+                      (cera-pane :id (cons chain-id 'folded) :kind 'readonly
+                                 :max-width scholia-note-width
+                                 :bracket nil :indent scholia-render-reply-indent
+                                 :face (scholia-color-note-face
+                                        (scholia-render-color owner chain-id) 1)
+                                 :text (scholia-thread-folded folded))))
            (apply
             #'append
-            (seq-map-indexed
-             (pcase-lambda (`(,depth . ,reply) index)
+            (mapcar
+             (pcase-lambda (`(,index ,depth . ,reply))
                (let ((indent (* depth scholia-render-reply-indent)))
                  (list (cera-pane :id (cons chain-id index) :kind 'readonly
                                   :max-width scholia-note-width
                                   :bracket nil :indent indent
                                   :face (scholia-color-note-face
-                                         (scholia-render-color
-                                          (overlay-get head 'scholia--owner)
-                                          chain-id reply)
+                                         (scholia-render-color owner chain-id reply)
                                          depth)
-                                  :text (scholia-db-annotation-text reply))
+                                  :text (funcall mark reply
+                                                 (scholia-db-annotation-text reply)))
                        (scholia-render--author-pane
                         (list chain-id index 'author)
                         (scholia-db-annotation-author reply) indent))))
-             (alist-get chain-id scholia--replies)))))))
+             (if glimpse (plist-get glimpse :replies) replies)))))))
 
 
 ;;;; Drawing

@@ -115,18 +115,27 @@ counts as delivered (AD-17)."
   (and (eq (scholia-db-annotation-author-kind turn) 'user)
        (null (scholia-db-annotation-sends turn))))
 
+(defun scholia-thread-review-p (session-file)
+  "Return non-nil when a send from SESSION-FILE goes to review.
+The session must be bound to an agent and `scholia-review-send-function'
+set; any other session sends as an unbound one does (AD-16)."
+  (and scholia-review-send-function
+       (scholia-db-session-review-agent session-file)
+       t))
+
 (defun scholia-thread-select-send (session-file entries)
   "Return what a send from SESSION-FILE carries of ENTRIES.
 ENTRIES are files consed onto their turns, as `scholia-herdr-annotations'
 gives them, and the value has that shape, an entry left with no turn
-dropped.  A session bound to an agent applies the delivery filter: a
-turn with a `:typing' or later send to any receiver, one holding a
-pending `:queued' send and one an agent wrote are dropped, and a send
-review did not make counts as delivered (AD-17).  A turn is judged by
-what SESSION-FILE stores of it as well, since a buffer's roots carry no
-sends.  An unbound session keeps ENTRIES as they are.  Every send path
+dropped.  A session whose sends go to review, as
+`scholia-thread-review-p' tells, applies the delivery filter: a turn
+with a `:typing' or later send to any receiver, one holding a pending
+`:queued' send and one an agent wrote are dropped, and a send review did
+not make counts as delivered (AD-17).  A turn is judged by what
+SESSION-FILE stores of it as well, since a buffer's roots carry no
+sends.  Any other session keeps ENTRIES as they are.  Every send path
 selects through this one function (TR-1, AD-16)."
-  (if (not (scholia-db-session-review-agent session-file))
+  (if (not (scholia-thread-review-p session-file))
       entries
     (let ((stored (scholia-thread--stored-turns session-file)))
       (seq-filter

@@ -190,18 +190,18 @@ and nothing is typed (AC-17)."
       (should-not prompts)
       (should (equal reviewed (make-list 4 expected))))))
 
-(ert-deftest scholia-herdr-bound-session-without-review-types-only-new-turns ()
-  "A bound session with no review function types its never-typed turns itself."
+(ert-deftest scholia-herdr-bound-session-without-review-sends-as-unbound ()
+  "A bound session with no review function sends again what it sent (INV-5)."
   (scholia-herdr-test--with-buffer
     (scholia-herdr-test--review-thread)
     (let ((prompts nil)
           (scholia-review-send-function nil)
           (scholia-herdr-send-format 'compact))
+      (goto-char 2)
       (scholia-herdr-test--with-agent prompts
-        (scholia-herdr-send-file))
+        (scholia-herdr-send))
       (should (= (length prompts) 1))
-      (should (string-match-p "new turn" (car prompts)))
-      (should-not (string-match-p "queued turn\\|agent answer\\|— alpha" (car prompts))))))
+      (should (string-match-p "alpha" (car prompts))))))
 
 (ert-deftest scholia-herdr-unbound-resend-sends-again-as-before ()
   "An unbound session sends an annotation it already sent once more (INV-5)."

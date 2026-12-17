@@ -249,7 +249,9 @@ Signal an ERT test failure when TEXT was not rendered."
 
 (ert-deftest scholia-thread-select-send-carries-only-never-typed-user-turns ()
   "A bound session drops turns sent, queued or written by an agent (AD-17).
-A root's sends are read from the store, since a buffer's roots hold none."
+A root's sends are read from the store, since a buffer's roots hold none.
+Without `scholia-review-send-function' the session selects as an unbound
+one does."
   (scholia-test-with-session-directory
     (let* ((session (expand-file-name "bound" scholia-session-directory))
            (root (scholia-thread-test--annotation "id-a" "sent before"))
@@ -277,8 +279,11 @@ A root's sends are read from the store, since a buffer's roots hold none."
        (scholia-db-make-record "/tmp/a.el"
                                (list (scholia-thread-test--sent root))
                                "seed"))
-      (should (equal (scholia-thread-select-send session entries)
-                     (list (list "/tmp/a.el" fresh)))))))
+      (let ((scholia-review-send-function #'ignore))
+        (should (equal (scholia-thread-select-send session entries)
+                       (list (list "/tmp/a.el" fresh)))))
+      (let ((scholia-review-send-function nil))
+        (should (equal (scholia-thread-select-send session entries) entries))))))
 
 
 ;;;; Elision

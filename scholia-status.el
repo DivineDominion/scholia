@@ -810,9 +810,7 @@ the order ENTRIES holds them, which go to herdr."
                                         (mapcar #'scholia-db-entry-annotation
                                                 (cdr group))))
                                 files))))
-        (if (and selected
-                 scholia-review-send-function
-                 (scholia-db-session-review-agent session-file))
+        (if (and selected (scholia-thread-review-p session-file))
             (push (cons session selected) review)
           (setq kept (append (apply #'append (mapcar #'cdr selected)) kept)))))
     (cons (nreverse review)
@@ -825,8 +823,8 @@ the order ENTRIES holds them, which go to herdr."
 Interactively, the marked annotations, those in the region or the one
 at point are sent, and the marks go once they are.  Each session sends
 what `scholia-thread-select-send' selects of its entries, and a session
-bound to an agent hands its selection to `scholia-review-send-function'
-when that is set."
+`scholia-thread-review-p' holds for hands its selection to
+`scholia-review-send-function'."
   (interactive (list (scholia-status--selected-entries)))
   (unless entries
     (user-error "No annotations selected"))

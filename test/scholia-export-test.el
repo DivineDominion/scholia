@@ -275,6 +275,119 @@ touches is a file the user keeps."
   (should (equal (scholia-export--yaml-scalar "#tag" 0) "\"#tag\""))
   (should (equal (scholia-export--yaml-scalar "one\ntwo" 4) "|-\n      one\n      two")))
 
+
+;;;; The reference form
+
+(defconst scholia-export-test--review
+  '((:id "a1" :line 3 :column 2 :end-column 9 :author "ana"
+         :annotated-text "first\nsecond line" :text "Hi")
+    (:id "r1" :reply-to "a1" :author "claude" :text "Why?\nTwo lines.")
+    (:id "r2" :reply-to "r1" :author "ana" :text "Width.")
+    (:id "r3" :reply-to "a1" :text "Back to the root."))
+  "A thread of four turns, its last answering the root past two others.")
+
+(defun scholia-export-test--review-turn (id)
+  "Return the turn ID of `scholia-export-test--review'."
+  (seq-find (lambda (turn) (equal (plist-get turn :id) id))
+            scholia-export-test--review))
+
+(ert-deftest scholia-export-turn-reference-ignores-the-export-format ()
+  (dolist (format '(rustc compact yaml))
+    (let ((scholia-export-format format))
+      (should (equal (scholia-export-turn-reference
+                      '(:id "r1" :text "\n  Why?\nTwo lines.\n"))
+                     "[r1] Why?\nTwo lines.")))))
+
+(ert-deftest scholia-export-thread-reference-names-file-and-lines ()
+  (let ((root (car scholia-export-test--review))
+        (scholia-export-directory "/p/"))
+    (should (equal (scholia-export-thread-reference root "/p/src/app.typ")
+                   "[thread a1] @src/app.typ:3-4"))
+    (should (equal (scholia-export-thread-reference
+                    '(:id "b" :line 7 :annotated-text "one line\n")
+                    "/p/a.el")
+                   "[thread b] @a.el:7"))
+    (should (equal (scholia-export-thread-reference '(:id "c") "/p/a.el")
+                   "[thread c] @a.el"))))
+
+(ert-deftest scholia-export-thread-reference-falls-back-to-the-project-root ()
+  (let ((scholia-export-directory nil)
+        (scholia-project-root-function (lambda () "/p/")))
+    (should (equal (scholia-export-thread-reference
+                    '(:id "b" :line 7 :annotated-text "x")
+                    "/p/src/a.el")
+                   "[thread b] @src/a.el:7"))))
+
+(ert-deftest scholia-export-thread-payload-marks-a-turn-and-gives-status ()
+  (let ((scholia-export-directory "/p/")
+        (scholia-thread-status-function
+         (lambda (session turn)
+           (should (equal session "review"))
+           (pcase (plist-get turn :id)
+             ("a1" 'delivered)
+             ("r2" 'queued)))))
+    (should (equal (scholia-export-thread-payload
+                    "review" "/p/src/app.typ" scholia-export-test--review "r1")
+                   (string-join
+                    '("[thread a1] @src/app.typ:3-4"
+                      "> first"
+                      "> second line"
+                      ""
+                      "[a1] Hi"
+                      "  — ana · delivered"
+                      ""
+                      "▶ [r1] Why?"
+                      "Two lines."
+                      "  — claude"
+                      ""
+                      "[r2] Width."
+                      "  — ana · queued"
+                      ""
+                      "[r3] Back to the root."
+                      "  — re [a1]")
+                    "\n")))))
+
+(ert-deftest scholia-export-thread-payload-draws-no-status-without-a-function ()
+  (let ((scholia-export-directory "/p/")
+        (scholia-thread-status-function nil))
+    (should (equal (scholia-export-thread-payload
+                    "review" "/p/src/app.typ"
+                    (list '(:id "a1" :line 1 :text "Hi")))
+                   "[thread a1] @src/app.typ:1\n\n[a1] Hi"))))
+
+(ert-deftest scholia-export-turn-payload-carries-references-only ()
+  (let ((scholia-export-directory "/p/")
+        (file "/p/src/app.typ"))
+    (should (equal (scholia-export-turn-payload
+                    file (seq-take scholia-export-test--review 3)
+                    (scholia-export-test--review-turn "r2"))
+                   "[thread a1] @src/app.typ:3-4\n[r2] Width."))
+    (should (equal (scholia-export-turn-payload
+                    file scholia-export-test--review
+                    (scholia-export-test--review-turn "r3"))
+                   (concat "[thread a1] @src/app.typ:3-4\n"
+                           "in reply to [a1]\n"
+                           "[r3] Back to the root.")))
+    (should (equal (scholia-export-turn-payload
+                    file (seq-take scholia-export-test--review 3)
+                    (scholia-export-test--review-turn "r3"))
+                   (concat "[thread a1] @src/app.typ:3-4\n"
+                           "in reply to [a1]\n"
+                           "[r3] Back to the root.")))))
+
+(ert-deftest scholia-export-turn-payload-introduces-a-thread ()
+  (let ((scholia-export-directory "/p/"))
+    (should (equal (scholia-export-turn-payload
+                    "/p/src/app.typ" (list (car scholia-export-test--review))
+                    (car scholia-export-test--review) "review")
+                   (string-join
+                    '("[thread a1] @src/app.typ:3-4"
+                      "> first"
+                      "> second line"
+                      "Review session review; `limen annotations show a1` prints the thread."
+                      "[a1] Hi")
+                    "\n")))))
+
 (ert-deftest scholia-export-rustc-renders-a-diagnostic-carrying-the-id ()
   (scholia-test-with-temp-file-buffer _buffer scholia-export-test--source
     (should (equal (scholia-export-render

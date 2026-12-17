@@ -182,20 +182,80 @@ else."
 
 ;;;; The reference form
 
+(defconst scholia-export--marked-prefix "▶ "
+  "Opens the reference of the turn a payload thread marks.")
+
 (defun scholia-export-turn-reference (turn)
   "Return TURN as the reference an agent quotes it by, `[ID] text'.
 The form ignores `scholia-export-format', so a turn reads the same in
-every payload and in every fetched thread (AD-2, FR-1)."
-  (ignore turn)
-  (error "Not implemented"))
+every payload and in every fetched thread (AD-2, FR-1).  The note is
+trimmed, so the first line reads `[ID] ' and its first non-blank line,
+the header a transcript is searched for (AD-1)."
+  (string-trim-right
+   (format "[%s] %s" (scholia-db-annotation-id turn)
+           (string-trim (or (scholia-db-annotation-text turn) "")))))
+
+(defun scholia-export--anchor-lines (root)
+  "Return the lines of the text ROOT marks, nil where it marks none.
+A whole-line anchor's closing newline ends its last line rather than
+opening another."
+  (let ((marked (scholia-db-annotation-annotated-text root)))
+    (and marked (not (string-empty-p marked))
+         (scholia-export--lines (string-remove-suffix "\n" marked)))))
+
+(defun scholia-export--quoted-anchor (root)
+  "Return the lines quoting the text ROOT marks, each behind `> '."
+  (mapcar (lambda (line) (string-trim-right (concat "> " line)))
+          (scholia-export--anchor-lines root)))
+
+(defun scholia-export--thread-name (file)
+  "Return FILE relative to `scholia-export-directory' or its project root."
+  (let ((scholia-export-directory
+         (or scholia-export-directory
+             (let ((default-directory (or (file-name-directory file)
+                                          default-directory)))
+               (funcall scholia-project-root-function)))))
+    (scholia-export--relative file)))
 
 (defun scholia-export-thread-reference (root file)
   "Return the line naming the thread ROOT heads in FILE.
 It reads `[thread ROOT] @file:lines', with ROOT's id, FILE relative to
 `scholia-export-directory' or else the project root, and the lines ROOT
-covers (AD-2)."
-  (ignore root file)
-  (error "Not implemented"))
+covers (AD-2).  A root holding no line names the file alone."
+  (let ((line (scholia-db-annotation-line root))
+        (count (length (scholia-export--anchor-lines root))))
+    (format "[thread %s] @%s%s"
+            (scholia-db-annotation-id root)
+            (scholia-export--thread-name file)
+            (cond ((not (integerp line)) "")
+                  ((> count 1) (format ":%d-%d" line (+ line count -1)))
+                  (t (format ":%d" line))))))
+
+(defun scholia-export--answered (turn previous)
+  "Return the id TURN replies to when PREVIOUS, the turn before it, is not it."
+  (let ((parent (scholia-db-annotation-reply-to turn)))
+    (and parent
+         (not (and previous
+                   (equal parent (scholia-db-annotation-id previous))))
+         parent)))
+
+(defun scholia-export--payload-turn (session turn previous marked)
+  "Return TURN of SESSION as a payload thread gives it after PREVIOUS.
+Its reference is followed by a line with its author, the id it answers
+where PREVIOUS is not that turn, and its status; the line is left out
+where there is none of them.  MARKED is the id of the turn to mark."
+  (let* ((parent (scholia-export--answered turn previous))
+         (status (and scholia-thread-status-function
+                      (funcall scholia-thread-status-function session turn)))
+         (about (delq nil (list (scholia-db-annotation-author turn)
+                                (and parent (format "re [%s]" parent))
+                                (and status (format "%s" status))))))
+    (string-join
+     (cons (concat (and (equal marked (scholia-db-annotation-id turn))
+                        scholia-export--marked-prefix)
+                   (scholia-export-turn-reference turn))
+           (and about (list (concat "  — " (string-join about " · ")))))
+     "\n")))
 
 (defun scholia-export-thread-payload (session file thread &optional marked)
   "Return THREAD of FILE in SESSION in the reference form an agent reads.
@@ -205,8 +265,16 @@ reference line and the root's quoted anchor, then gives every turn as
 its reference with its author and the status
 `scholia-thread-status-function' gives it, nil drawing none.  MARKED is
 the id of a turn the form marks (FR-1, AD-2, AC-1)."
-  (ignore session file thread marked)
-  (error "Not implemented"))
+  (let ((root (car thread)))
+    (string-join
+     (cons (string-join (cons (scholia-export-thread-reference root file)
+                              (scholia-export--quoted-anchor root))
+                        "\n")
+           (seq-mapn (lambda (turn previous)
+                       (scholia-export--payload-turn session turn previous
+                                                     marked))
+                     thread (cons nil thread)))
+     "\n\n")))
 
 (defun scholia-export-turn-payload (file thread turn &optional introduce)
   "Return the payload typing TURN of THREAD in FILE to an agent.
@@ -215,8 +283,23 @@ is not the last turn of THREAD before it, and TURN as its reference.
 INTRODUCE, the review session's name, marks the thread's first delivery
 to a receiver session: the payload then adds the root's quoted anchor
 and a line naming INTRODUCE and `limen annotations show ROOT' (AD-2)."
-  (ignore file thread turn introduce)
-  (error "Not implemented"))
+  (let* ((root (or (car thread) turn))
+         (id (scholia-db-annotation-id turn))
+         (before (seq-take-while
+                  (lambda (candidate)
+                    (not (equal (scholia-db-annotation-id candidate) id)))
+                  thread))
+         (parent (scholia-export--answered turn (car (last before)))))
+    (string-join
+     (append (list (scholia-export-thread-reference root file))
+             (and introduce
+                  (append
+                   (scholia-export--quoted-anchor root)
+                   (list (format "Review session %s; `limen annotations show %s` prints the thread."
+                                 introduce (scholia-db-annotation-id root)))))
+             (and parent (list (format "in reply to [%s]" parent)))
+             (list (scholia-export-turn-reference turn)))
+     "\n")))
 
 
 ;;;; The rustc format

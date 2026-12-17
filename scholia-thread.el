@@ -84,6 +84,23 @@ points, so a cycle an imported session carries terminates."
 
 ;;;; What a send carries
 
+(defun scholia-thread--stored-turns (session-file)
+  "Return a table of the turns SESSION-FILE stores, keyed by their ids."
+  (let ((turns (make-hash-table :test #'equal)))
+    (dolist (file (scholia-db-files session-file))
+      (dolist (turn (scholia-db-record-annotations
+                     (scholia-db-record session-file file)))
+        (puthash (scholia-db-annotation-id turn) turn turns)))
+    turns))
+
+(defun scholia-thread--undelivered-p (turn)
+  "Return non-nil when a bound session's send still carries TURN.
+TURN must be the user's and hold no send: a review send is pending while
+`:queued' and typed to a receiver from `:typing' on, and any other send
+counts as delivered (AD-17)."
+  (and (eq (scholia-db-annotation-author-kind turn) 'user)
+       (null (scholia-db-annotation-sends turn))))
+
 (defun scholia-thread-select-send (session-file entries)
   "Return what a send from SESSION-FILE carries of ENTRIES.
 ENTRIES are files consed onto their turns, as `scholia-herdr-annotations'
@@ -91,11 +108,25 @@ gives them, and the value has that shape, an entry left with no turn
 dropped.  A session bound to an agent applies the delivery filter: a
 turn with a `:typing' or later send to any receiver, one holding a
 pending `:queued' send and one an agent wrote are dropped, and a send
-review did not make counts as delivered (AD-17).  An unbound session
-keeps ENTRIES as they are.  Every send path selects through this one
-function (TR-1, AD-16)."
-  (ignore session-file entries)
-  (error "Not implemented"))
+review did not make counts as delivered (AD-17).  A turn is judged by
+what SESSION-FILE stores of it as well, since a buffer's roots carry no
+sends.  An unbound session keeps ENTRIES as they are.  Every send path
+selects through this one function (TR-1, AD-16)."
+  (if (not (scholia-db-session-review-agent session-file))
+      entries
+    (let ((stored (scholia-thread--stored-turns session-file)))
+      (seq-filter
+       #'cdr
+       (mapcar
+        (lambda (entry)
+          (cons (car entry)
+                (seq-filter
+                 (lambda (turn)
+                   (let ((kept (gethash (scholia-db-annotation-id turn) stored)))
+                     (and (scholia-thread--undelivered-p turn)
+                          (or (null kept) (scholia-thread--undelivered-p kept)))))
+                 (cdr entry))))
+        entries)))))
 
 
 ;;;; Elision

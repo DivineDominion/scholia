@@ -213,5 +213,63 @@ Signal an ERT test failure when TEXT was not rendered."
         (should (equal (length lines) 4))
         (should-not (equal (nth 2 lines) (nth 3 lines)))))))
 
+
+;;;; What a send carries
+
+(defun scholia-thread-test--sent (annotation &rest fields)
+  "Return ANNOTATION carrying a send to claude made of FIELDS."
+  (scholia-db-annotation-add-send
+   annotation (apply #'scholia-db-make-send :kind 'agent :target "claude" fields)))
+
+(ert-deftest scholia-thread-select-send-keeps-what-an-unbound-session-selects ()
+  "Without a review binding a send carries every turn selected, sent or not."
+  (scholia-test-with-session-directory
+    (let* ((session (expand-file-name "unbound" scholia-session-directory))
+           (entries
+            (list (list "/tmp/a.el"
+                        (scholia-thread-test--sent
+                         (scholia-thread-test--annotation "id-a" "sent before"))
+                        (scholia-db-annotation-set-agent
+                         (scholia-thread-test--reply "id-b" "answer" "id-a")
+                         "claude" "s1")
+                        (scholia-thread-test--sent
+                         (scholia-thread-test--reply "id-c" "typed" "id-a")
+                         :queued "Q" :typing "T")))))
+      (scholia-db-create-session session)
+      (should (equal (scholia-thread-select-send session entries) entries)))))
+
+(ert-deftest scholia-thread-select-send-carries-only-never-typed-user-turns ()
+  "A bound session drops turns sent, queued or written by an agent (AD-17).
+A root's sends are read from the store, since a buffer's roots hold none."
+  (scholia-test-with-session-directory
+    (let* ((session (expand-file-name "bound" scholia-session-directory))
+           (root (scholia-thread-test--annotation "id-a" "sent before"))
+           (fresh (scholia-thread-test--reply "id-e" "never typed" "id-a"))
+           (entries
+            (list (list "/tmp/a.el"
+                        root
+                        (scholia-db-annotation-set-agent
+                         (scholia-thread-test--reply "id-b" "answer" "id-a")
+                         "claude" "s1")
+                        (scholia-thread-test--sent
+                         (scholia-thread-test--reply "id-c" "queued" "id-a")
+                         :queued "Q")
+                        (scholia-thread-test--sent
+                         (scholia-thread-test--reply "id-d" "typing" "id-a")
+                         :queued "Q" :typing "T")
+                        fresh)
+                  (list "/tmp/b.el"
+                        (scholia-thread-test--sent
+                         (scholia-thread-test--annotation "id-f" "delivered")
+                         :queued "Q" :typing "T" :typed "T" :delivered "D")))))
+      (scholia-db-set-session-value session scholia-db-review-agent-key "claude")
+      (scholia-db-store-record
+       session
+       (scholia-db-make-record "/tmp/a.el"
+                               (list (scholia-thread-test--sent root))
+                               "seed"))
+      (should (equal (scholia-thread-select-send session entries)
+                     (list (list "/tmp/a.el" fresh)))))))
+
 (provide 'scholia-thread-test)
 ;;; scholia-thread-test.el ends here

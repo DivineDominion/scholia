@@ -741,24 +741,61 @@ render each file against its source."
                groups)
        "\n\n"))))
 
+(defun scholia-status--split-send (entries)
+  "Return ENTRIES split by where a send of them goes.
+Each session's entries are selected by `scholia-thread-select-send'.
+The value is a cons: its car the sessions whose selection goes to
+`scholia-review-send-function', each consed onto the files and turns
+selected, and its cdr the entries selected of every other session, in
+the order ENTRIES holds them, which go to herdr."
+  (let (review kept)
+    (pcase-dolist (`(,session . ,files) (scholia-status--groups entries))
+      (let* ((session-file (scholia-session-file session))
+             (selected (scholia-thread-select-send
+                        session-file
+                        (mapcar (lambda (group)
+                                  (cons (car group)
+                                        (mapcar #'scholia-db-entry-annotation
+                                                (cdr group))))
+                                files))))
+        (if (and selected
+                 scholia-review-send-function
+                 (scholia-db-session-review-agent session-file))
+            (push (cons session selected) review)
+          (setq kept (append (apply #'append (mapcar #'cdr selected)) kept)))))
+    (cons (nreverse review)
+          (seq-filter (lambda (entry)
+                        (memq (scholia-db-entry-annotation entry) kept))
+                      entries))))
+
 (defun scholia-status-send (entries)
   "Send ENTRIES to one herdr target.
 Interactively, the marked annotations, those in the region or the one
-at point are sent, and the marks go once they are."
+at point are sent, and the marks go once they are.  Each session sends
+what `scholia-thread-select-send' selects of its entries, and a session
+bound to an agent hands its selection to `scholia-review-send-function'
+when that is set."
   (interactive (list (scholia-status--selected-entries)))
   (unless entries
     (user-error "No annotations selected"))
-  (unless (fboundp 'scholia-herdr--send)
-    (require 'scholia-herdr nil t))
-  (unless (fboundp 'scholia-herdr--send)
-    (user-error "Scholia-herdr is unavailable"))
-  (let* ((annotations (mapcar (lambda (entry) (scholia-db-entry-annotation entry))
-                              entries))
-         (format (or scholia-herdr-send-format scholia-export-format))
-         (payload (scholia-status--payload entries format)))
-    (scholia-herdr--send
-     annotations payload format 'status
-     (lambda (sent send) (scholia-status--persist-sent entries sent send))))
+  (pcase-let ((`(,review . ,sent) (scholia-status--split-send entries)))
+    (unless (or review sent)
+      (user-error "No annotations to send"))
+    (when sent
+      (unless (fboundp 'scholia-herdr--send)
+        (require 'scholia-herdr nil t))
+      (unless (fboundp 'scholia-herdr--send)
+        (user-error "Scholia-herdr is unavailable")))
+    (pcase-dolist (`(,session . ,selected) review)
+      (funcall scholia-review-send-function session selected))
+    (when sent
+      (let* ((annotations (mapcar #'scholia-db-entry-annotation sent))
+             (format (or scholia-herdr-send-format scholia-export-format))
+             (payload (scholia-status--payload sent format)))
+        (scholia-herdr--send
+         annotations payload format 'status
+         (lambda (sent-annotations send)
+           (scholia-status--persist-sent sent sent-annotations send))))))
   (when (derived-mode-p 'scholia-status-mode)
     (setq-local scholia-status--marked-hunks
                 (seq-difference scholia-status--marked-hunks

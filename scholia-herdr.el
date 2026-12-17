@@ -23,6 +23,7 @@
 (require 'scholia-core)
 (require 'scholia-db)
 (require 'scholia-export)
+(require 'scholia-thread)
 
 (defun scholia-herdr--format ()
   "Return the format used for a herdr send."
@@ -151,32 +152,55 @@ Call PERSIST with durable send metadata after success."
                    (member (scholia-db-annotation-id annotation) ids))
                  (append roots annotations)))))
 
+(defun scholia-herdr--select (session entries)
+  "Return what a send from SESSION carries of ENTRIES, or signal there is none.
+ENTRIES are files consed onto their annotations, and the selection is
+the one `scholia-thread-select-send' makes."
+  (or (scholia-thread-select-send (scholia-session-file session)
+                                  (seq-filter #'cdr entries))
+      (user-error "No annotations to send")))
+
+(defun scholia-herdr--review-p (session)
+  "Return non-nil when SESSION's sends go to `scholia-review-send-function'."
+  (and scholia-review-send-function
+       (scholia-db-session-review-agent (scholia-session-file session))))
+
+(defun scholia-herdr--candidates (session roots payload)
+  "Return what a send of ROOTS among PAYLOAD from SESSION starts from.
+A session bound to an agent takes every reply under ROOTS as well, its
+turns going out one by one; an unbound one takes ROOTS alone."
+  (if (scholia-db-session-review-agent (scholia-session-file session))
+      (scholia-herdr--threads roots payload)
+    roots))
+
 (defun scholia-herdr-annotations (scope &optional beg end)
   "Return the annotations a send of SCOPE would carry from this buffer.
 SCOPE is `point', the annotations covering point; `region', those
 overlapping BEG to END; `file', every one of this file; or `session',
 every one of the session this buffer annotates into.  Each entry is a
 file, or nil for a buffer visiting none, consed onto its annotations,
-replies included.  Nothing is sent or recorded, and nil comes back where
-the scope holds none."
-  (if (eq scope 'session)
-      (mapcar (lambda (record)
-                (cons (scholia-db-record-file record)
-                      (scholia-db-record-annotations record)))
-              (seq-filter #'scholia-db-record-annotations
-                          (scholia-herdr--session-records
-                           (scholia-session-name))))
-    (let* ((payload (scholia-herdr--buffer-payload))
-           (roots (pcase scope
-                    ('point (scholia-herdr--overlapping
-                             payload (point) (1+ (point))))
-                    ('region (scholia-herdr--overlapping payload beg end))
-                    ('file (append payload scholia--unplaced-annotations)))))
-      (when roots
-        (list (cons (buffer-file-name (buffer-base-buffer))
-                    (if (eq scope 'file)
-                        roots
-                      (scholia-herdr--threads roots payload))))))))
+replies included, as `scholia-thread-select-send' selects them.  Nothing
+is sent or recorded, and nil comes back where the scope holds none."
+  (scholia-thread-select-send
+   (scholia-session-file)
+   (if (eq scope 'session)
+       (mapcar (lambda (record)
+                 (cons (scholia-db-record-file record)
+                       (scholia-db-record-annotations record)))
+               (seq-filter #'scholia-db-record-annotations
+                           (scholia-herdr--session-records
+                            (scholia-session-name))))
+     (let* ((payload (scholia-herdr--buffer-payload))
+            (roots (pcase scope
+                     ('point (scholia-herdr--overlapping
+                              payload (point) (1+ (point))))
+                     ('region (scholia-herdr--overlapping payload beg end))
+                     ('file (append payload scholia--unplaced-annotations)))))
+       (when roots
+         (list (cons (buffer-file-name (buffer-base-buffer))
+                     (if (eq scope 'file)
+                         roots
+                       (scholia-herdr--threads roots payload)))))))))
 
 (defun scholia-herdr-render (scope entries &optional session)
   "Return ENTRIES taken from SESSION by SCOPE as a send carries them.
@@ -190,18 +214,26 @@ to the one this buffer annotates into."
     (scholia-export-section entries (scholia-herdr--format)
                             (or session (scholia-session-name)) scope)))
 
-(defun scholia-herdr--send-buffer (select payload scope &optional owner)
-  "Send annotations SELECT takes from PAYLOAD with SCOPE for OWNER."
-  (let* ((format (scholia-herdr--format))
-         (annotations (funcall select payload)))
-    (unless annotations
-      (user-error "No annotations to send"))
-    (scholia-herdr--send
-     annotations
-     (scholia-herdr-render scope (list (cons (current-buffer) annotations)) owner)
-     format scope
-     (lambda (sent send)
-       (scholia-herdr--store-buffer sent send owner)))))
+(defun scholia-herdr--send-buffer (candidates scope &optional owner)
+  "Send what a send of OWNER carries of CANDIDATES from this buffer with SCOPE.
+OWNER defaults to the session this buffer annotates into.  Where
+`scholia-herdr--review-p' holds for it, the selection goes to
+`scholia-review-send-function'; otherwise it is rendered and typed."
+  (let* ((session (or owner (scholia-session-name)))
+         (entries (scholia-herdr--select
+                   session
+                   (list (cons (buffer-file-name (buffer-base-buffer))
+                               candidates)))))
+    (if (scholia-herdr--review-p session)
+        (funcall scholia-review-send-function session entries)
+      (let ((annotations (cdar entries)))
+        (scholia-herdr--send
+         annotations
+         (scholia-herdr-render scope (list (cons (current-buffer) annotations))
+                               owner)
+         (scholia-herdr--format) scope
+         (lambda (sent send)
+           (scholia-herdr--store-buffer sent send owner)))))))
 
 ;;;###autoload
 (defun scholia-herdr-send ()
@@ -213,13 +245,15 @@ to the one this buffer annotates into."
          (annotation (and chain (scholia-core--chain-annotation chain))))
     (unless annotation
       (user-error "No annotation at point"))
-    (let ((id (scholia-db-annotation-id annotation)))
+    (let* ((id (scholia-db-annotation-id annotation))
+           (payload (scholia-herdr--buffer-payload owner)))
       (scholia-herdr--send-buffer
-       (lambda (payload)
-         (seq-filter (lambda (candidate)
-                       (equal id (scholia-db-annotation-id candidate)))
-                     payload))
-       (scholia-herdr--buffer-payload owner)
+       (scholia-herdr--candidates
+        owner
+        (seq-filter (lambda (candidate)
+                      (equal id (scholia-db-annotation-id candidate)))
+                    payload)
+        payload)
        'point owner))))
 
 ;;;###autoload
@@ -227,26 +261,21 @@ to the one this buffer annotates into."
   "Send annotations overlapping BEG to END to a herdr target."
   (interactive "r")
   (let ((beg (or beg (region-beginning)))
-        (end (or end (region-end))))
+        (end (or end (region-end)))
+        (payload (scholia-herdr--buffer-payload)))
     (scholia-herdr--send-buffer
-     (lambda (payload) (scholia-herdr--overlapping payload beg end))
-     (scholia-herdr--buffer-payload)
+     (scholia-herdr--candidates (scholia-session-name)
+                                (scholia-herdr--overlapping payload beg end)
+                                payload)
      'region)))
 
 ;;;###autoload
 (defun scholia-herdr-send-file ()
   "Send all annotations of this file to a herdr target."
   (interactive)
-  (let* ((format (scholia-herdr--format))
-         (annotations (append (scholia-herdr--buffer-payload)
-                              scholia--unplaced-annotations)))
-    (unless annotations
-      (user-error "No annotations to send"))
-    (scholia-herdr--send
-     annotations
-     (scholia-herdr-render 'file (list (cons (current-buffer) annotations)))
-     format 'file
-     (lambda (sent send) (scholia-herdr--store-buffer sent send)))))
+  (scholia-herdr--send-buffer (append (scholia-herdr--buffer-payload)
+                                      scholia--unplaced-annotations)
+                              'file))
 
 (defun scholia-herdr--session-records (session)
   "Return the records stored in SESSION."
@@ -267,25 +296,35 @@ to the one this buffer annotates into."
   "Send all annotations of SESSION to a herdr target."
   (interactive
    (list (completing-read "Session: " (scholia-session-list) nil t)))
-  (let* ((format (scholia-herdr--format))
-         (records (scholia-herdr--session-records session))
-         (annotations (apply #'append
-                             (mapcar #'scholia-db-record-annotations records))))
-    (unless annotations
-      (user-error "No annotations to send"))
-    (scholia-herdr--send
-     annotations
-     (if (memq format '(compact yaml))
-         (scholia-herdr-render
-          'session
-          (mapcar (lambda (record)
-                    (cons (scholia-db-record-file record)
-                          (scholia-db-record-annotations record)))
-                  records)
-          session)
-       (scholia-herdr--render-session session records format))
-     format 'session
-     (lambda (sent send) (scholia-herdr--store-session session sent send)))))
+  (let* ((records (scholia-herdr--session-records session))
+         (entries (scholia-herdr--select
+                   session
+                   (mapcar (lambda (record)
+                             (cons (scholia-db-record-file record)
+                                   (scholia-db-record-annotations record)))
+                           records))))
+    (if (scholia-herdr--review-p session)
+        (funcall scholia-review-send-function session entries)
+      (let ((format (scholia-herdr--format))
+            (records (mapcar (lambda (record)
+                               (let ((file (scholia-db-record-file record)))
+                                 (scholia-db-make-record
+                                  file (cdr (assoc file entries))
+                                  (scholia-db-record-checksum record))))
+                             records)))
+        (scholia-herdr--send
+         (apply #'append (mapcar #'cdr entries))
+         (if (memq format '(compact yaml))
+             (scholia-herdr-render
+              'session
+              (mapcar (lambda (record)
+                        (cons (scholia-db-record-file record)
+                              (scholia-db-record-annotations record)))
+                      records)
+              session)
+           (scholia-herdr--render-session session records format))
+         format 'session
+         (lambda (sent send) (scholia-herdr--store-session session sent send)))))))
 
 (provide 'scholia-herdr)
 ;;; scholia-herdr.el ends here

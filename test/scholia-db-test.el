@@ -1080,6 +1080,20 @@ No buffer visits it, so what reads it reads it from disk."
                                     :label "late")
                          other)))))
 
+(ert-deftest scholia-db-update-send-keeps-a-drop ()
+  (scholia-test-with-session-directory
+    (let* ((session (scholia-db-test--session-file "drops"))
+           (file "/nowhere/a.txt")
+           (root (scholia-db-annotation-add-send
+                  (scholia-db-make-annotation "id-root" "note" 1 5 "text")
+                  (scholia-db-test--queued-send "send-1"))))
+      (scholia-db-store-record session (scholia-db-make-record file (list root) "sum"))
+      (should-not (scholia-db-send-dropped
+                   (car (scholia-db-test--sends session file "id-root"))))
+      (scholia-db-update-send session "id-root" "send-1" :dropped "T1")
+      (let ((send (scholia-db-update-send session "id-root" "send-1" :dropped "T9")))
+        (should (equal (scholia-db-send-dropped send) "T1"))))))
+
 (ert-deftest scholia-db-import-merges-sends-by-id-monotonically ()
   (scholia-test-with-session-directory
     (let* ((session (scholia-db-test--session-file "host"))

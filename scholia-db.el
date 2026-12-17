@@ -646,6 +646,12 @@ The transcript holds the turn's header in a user prompt record (AD-1,
 AD-19)."
   (plist-get send :delivered))
 
+(defun scholia-db-send-dropped (send)
+  "Return when review dropped the queued SEND untyped, or nil.
+Review drops a queued send whose turn reached its agent through another
+send."
+  (plist-get send :dropped))
+
 (defun scholia-db-send-agent (send)
   "Return the herdr agent name SEND is typed to, or nil (AD-22)."
   (plist-get send :agent))
@@ -671,10 +677,10 @@ toward a review state (AD-17)."
 (defun scholia-db-update-send (session-file id send-id &rest fields)
   "Merge FIELDS into the send SEND-ID of the annotation ID in SESSION-FILE.
 The annotation is found whatever file it is filed under, and FIELDS are
-merged field by field and monotonically: a `:typing', `:typed' or
-`:delivered' the send holds is never taken back (AD-18).  The read and
-the write are one transaction.  Return the updated send, or nil when
-SESSION-FILE holds no such send."
+merged field by field and monotonically: a `:typing', `:typed',
+`:delivered' or `:dropped' the send holds is never taken back (AD-18).
+The read and the write are one transaction.  Return the updated send,
+or nil when SESSION-FILE holds no such send."
   (when (scholia-db--present-p session-file)
     (scholia-db--writing
      session-file
@@ -828,7 +834,7 @@ untouched."
                                (line-end-position))
                           bol)))))))
 
-(defconst scholia-db--monotonic-send-fields '(:typing :typed :delivered)
+(defconst scholia-db--monotonic-send-fields '(:typing :typed :delivered :dropped)
   "The send fields that, once a send holds them, are never taken back.")
 
 (defun scholia-db--merge-send (send fields)

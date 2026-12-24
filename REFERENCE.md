@@ -439,7 +439,7 @@ All options belong to the customization group `scholia`.
 | --- | --- | --- | --- |
 | `scholia-note-face-function` | function | `scholia-color-note-face` | choose a pane face from the session colour and reply depth |
 | `scholia-note-prefix` | string or nil | nil | display before a root note, omitted from exports |
-| `scholia-note-placement` | `beside` or `below` | `beside` | draw notes to the right of the last annotated line, or under it |
+| `scholia-note-placement` | `beside`, `below` or `right` | `beside` | start at a column, draw under the line or align to the right edge |
 | `scholia-annotation-column` | natural number | 85 | column a note starts at when placed `beside` |
 | `scholia-note-width` | nil or natural number | 80 | widest a note line may be, indentation included; nil for the window's width |
 | `scholia-session-colors` | list of colours | `#E5C07B` `#8EF5DD` `#DD8EF5` `#CFF58E` `#F5988E` `#8EADF5` | session colours, claimed in order; set with `setopt` or Customize, shown annotations take them at once |

@@ -82,6 +82,9 @@ A note is a read-only [cera](https://github.com/srnnkls/cera) pane. Where it goe
 - `beside`, the default, draws the note to the right of the chain's last line, starting at
   `scholia-annotation-column` (85).
 - `below` draws it on lines of its own under the chain's last line, from the left edge.
+- `right` aligns the ends of rows at the window's right edge. When a note would overlap
+  the source it starts below it. On versions of cera without `cera-pane-right-padding`,
+  this falls back to `beside`.
 
 A note wraps at the window's edge or at `scholia-note-width` columns (80), whichever comes first. Set
 `scholia-note-width` to nil to wrap at the window's edge only. The buffer text, the modified flag

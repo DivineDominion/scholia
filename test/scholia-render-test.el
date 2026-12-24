@@ -57,6 +57,19 @@ ROOT is the note's text and REPLIES the texts of its replies, in order."
              (scholia-reply-to reply root-id)))
          ,@body))))
 
+(ert-deftest scholia-render-custom-right-placement ()
+  "Right placement uses Cera's inset, or the configured column on older Cera."
+  (let ((scholia-note-placement 'right)
+        (scholia-annotation-column 12))
+    (cl-letf (((symbol-function 'cera--display-widths) (lambda () '((nil . 24)))))
+      (scholia-render-test--with-thread "note" nil
+        (let* ((shown (cdar scholia-render--shown))
+               (overlay (car (cera-shown-overlays shown))))
+          (should (equal (overlay-get overlay 'before-string)
+                         (if (boundp 'cera-pane-right-padding)
+                             "        note"
+                           "  note"))))))))
+
 (ert-deftest scholia-render-custom-note-style-keeps-the-original-text ()
   "A prefix decorates the root only.  The face receives the reply depth."
   (let ((scholia-note-prefix "Note: ")

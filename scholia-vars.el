@@ -365,8 +365,9 @@ reads at the width code is written in; nil leaves it to the window."
   "Where a note is drawn against the last line it annotates.
 `beside' draws it to the right of the line, from
 `scholia-annotation-column'; `below' draws it on lines of its own under
-the line, from the left edge."
-  :type '(choice (const beside) (const below)))
+the line, from the left edge.  `right' aligns rows to the window's
+right edge, falling back to `beside' on older Cera versions."
+  :type '(choice (const beside) (const below) (const right)))
 
 (defcustom scholia-search-region-lines-delta 2
   "How many lines around its stored position annotated text is searched.

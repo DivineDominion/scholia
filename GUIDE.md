@@ -87,6 +87,17 @@ A note wraps at the window's edge or at `scholia-note-width` columns (80), which
 `scholia-note-width` to nil to wrap at the window's edge only. The buffer text, the modified flag
 and the undo history never see a note.
 
+To give the note and its replies a different face, set `scholia-note-face-function`.
+It receives the session colour and the depth of the reply. A depth of zero means the
+root note. A display prefix appears only on that root and stays out of exports.
+
+```emacs-lisp
+(setq scholia-note-prefix "◇ "
+      scholia-note-face-function
+      (lambda (_color depth)
+        (if (zerop depth) 'variable-pitch 'shadow)))
+```
+
 Every session has a colour of its own. The first time a session is drawn it claims the first colour
 of `scholia-session-colors` that no other session holds, and stores it in the session's database.
 It keeps that colour across restarts, whatever other sessions are created, renamed or deleted. Two

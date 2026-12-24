@@ -437,6 +437,8 @@ All options belong to the customization group `scholia`.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
+| `scholia-note-face-function` | function | `scholia-color-note-face` | choose a pane face from the session colour and reply depth |
+| `scholia-note-prefix` | string or nil | nil | display before a root note, omitted from exports |
 | `scholia-note-placement` | `beside` or `below` | `beside` | draw notes to the right of the last annotated line, or under it |
 | `scholia-annotation-column` | natural number | 85 | column a note starts at when placed `beside` |
 | `scholia-note-width` | nil or natural number | 80 | widest a note line may be, indentation included; nil for the window's width |

@@ -127,9 +127,10 @@ turn is marked with its status glyph."
           (append
            (list (cera-pane :id chain-id :kind 'readonly :bracket nil
                             :max-width scholia-note-width
-                            :face (scholia-color-note-face
+                            :face (funcall scholia-note-face-function
                                    (scholia-render-color owner chain-id) 0)
-                            :text (concat (funcall mark 'root
+                            :text (concat scholia-note-prefix
+                                          (funcall mark 'root
                                                    (if glimpse
                                                        (plist-get glimpse :text)
                                                      (overlay-get head 'scholia-annotation)))
@@ -140,7 +141,7 @@ turn is marked with its status glyph."
                       (cera-pane :id (cons chain-id 'folded) :kind 'readonly
                                  :max-width scholia-note-width
                                  :bracket nil :indent scholia-render-reply-indent
-                                 :face (scholia-color-note-face
+                                 :face (funcall scholia-note-face-function
                                         (scholia-render-color owner chain-id) 1)
                                  :text (scholia-thread-folded folded))))
            (apply
@@ -151,7 +152,7 @@ turn is marked with its status glyph."
                  (list (cera-pane :id (cons chain-id index) :kind 'readonly
                                   :max-width scholia-note-width
                                   :bracket nil :indent indent
-                                  :face (scholia-color-note-face
+                                  :face (funcall scholia-note-face-function
                                          (scholia-render-color owner chain-id reply)
                                          depth)
                                   :text (funcall mark reply

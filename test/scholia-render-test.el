@@ -57,6 +57,21 @@ ROOT is the note's text and REPLIES the texts of its replies, in order."
              (scholia-reply-to reply root-id)))
          ,@body))))
 
+(ert-deftest scholia-render-custom-note-style-keeps-the-original-text ()
+  "A prefix decorates the root only.  The face receives the reply depth."
+  (let ((scholia-note-prefix "Note: ")
+        (scholia-note-face-function (lambda (_color depth)
+                                      (if (zerop depth) 'bold 'italic))))
+    (scholia-render-test--with-thread "check" '("yes")
+      (should (equal (scholia-render-test--panes) '("Note: check" "yes")))
+      (let* ((shown (cdar scholia-render--shown))
+             (panes (cera-shown-panes shown)))
+        (should (equal (mapcar #'cera-pane-face panes) '(bold italic))))
+      (scholia-save-annotations)
+      (let ((text (scholia-export-session "render" nil 'compact)))
+        (should (string-match-p "check" text))
+        (should-not (string-match-p "Note: " text))))))
+
 (ert-deftest scholia-render-draws-a-thread-as-its-glimpse ()
   "AC-12: the root clipped before its fence, five replies folded, the last shown."
   (let ((scholia-thread-glimpse-lines 8)

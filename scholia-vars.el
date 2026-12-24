@@ -16,6 +16,7 @@
 
 ;;; Code:
 
+(declare-function scholia-color-note-face "scholia-color" (color depth))
 (declare-function project-current "project")
 (declare-function project-root "project")
 (declare-function projectile-project-root "ext:projectile")
@@ -337,6 +338,18 @@ flips it in every buffer."
 (defface scholia-author
   '((t :inherit shadow))
   "Face of the author drawn under a note or reply.")
+
+(defcustom scholia-note-face-function #'scholia-color-note-face
+  "Function choosing the face of a displayed note or reply.
+Called with the session colour and reply depth (zero for the root).
+Return a face name or face attributes.  This affects the read-only
+panes, leaving source underlines and the editor alone."
+  :type 'function)
+
+(defcustom scholia-note-prefix nil
+  "String to display before the root note of a thread, or nil.
+The prefix belongs to the pane only.  It is never stored or exported."
+  :type '(choice (const :tag "None" nil) string))
 
 (defcustom scholia-annotation-column 85
   "Column where annotation text starts."
